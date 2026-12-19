@@ -34,10 +34,13 @@ public class VisitEntityTests
     [Fact]
     public void Constructor_UsesUtcWhenEntryIsOmitted()
     {
-        var visit = new VisitEntity(Guid.NewGuid());
+        var personId = Guid.NewGuid();
+        var before = DateTime.UtcNow;
+        var visit = new VisitEntity(personId);
+        var after = DateTime.UtcNow;
 
         Assert.Equal(DateTimeKind.Utc, visit.EntryTime.Kind);
-        Assert.NotEqual(default, visit.EntryTime);
+        Assert.InRange(visit.EntryTime, before, after);
         Assert.True(visit.isActive);
     }
 
@@ -106,10 +109,13 @@ public class VisitEntityTests
     {
         var visit = new VisitEntity(Guid.NewGuid(), DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc));
 
+        var before = DateTime.UtcNow;
         visit.RegisterExit();
+        var after = DateTime.UtcNow;
 
         Assert.NotNull(visit.ExitTime);
         Assert.Equal(DateTimeKind.Utc, visit.ExitTime.Value.Kind);
+        Assert.InRange(visit.ExitTime.Value, before, after);
         Assert.Equal(visit.ExitTime.Value - visit.EntryTime, visit.Duration);
         Assert.False(visit.isActive);
     }

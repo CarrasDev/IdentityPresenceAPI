@@ -15,7 +15,7 @@ Los códigos se guardan en mayúsculas y los correos en minúsculas. Si no se pr
 
 ## Arquitectura
 
-La solución organiza el código en cuatro proyectos:
+La solución organiza el código de producción en cuatro proyectos:
 
 ```mermaid
 flowchart LR
@@ -82,6 +82,16 @@ Desde la raíz del repositorio:
 En desarrollo, este perfil escucha en `https://localhost:7177` y también en `http://localhost:5272`. La aplicación redirige solicitudes HTTP a HTTPS, pero la solicitud inicial por HTTP sigue viajando sin cifrar; utiliza directamente la dirección HTTPS. En el entorno `Development`, Swagger UI está disponible en [`https://localhost:7177/swagger`](https://localhost:7177/swagger) y el documento OpenAPI generado en [`https://localhost:7177/openapi/v1.json`](https://localhost:7177/openapi/v1.json).
 
 Si el certificado local no está disponible o el navegador muestra una advertencia, vuelve a ejecutar `dotnet dev-certs https --trust` y reinicia el navegador.
+
+## Pruebas
+
+El proyecto `Domain.Tests` contiene pruebas unitarias xUnit para las entidades del dominio. No necesitan SQL Server ni que la API esté en ejecución. Desde la raíz del repositorio, ejecútalas con:
+
+```bash
+dotnet test Domain.Tests/Domain.Tests.csproj
+```
+
+También pueden ejecutarse desde el Explorador de pruebas de Visual Studio.
 
 ## Endpoints
 
@@ -151,13 +161,14 @@ También se pueden enviar `personId` para la entrada y `visitId` para la salida.
 Aplication/   DTOs y casos de uso
 Data/         DbContext, repositorios y migraciones
 Domain/       Entidades y abstracciones
+Domain.Tests/ Pruebas unitarias del dominio con xUnit
 WebApi/       Configuración y endpoints HTTP
 Docs/         Especificación OpenAPI y recursos visuales
 ```
 
 ## Alcance actual
 
-La API no configura autenticación ni autorización; no debe exponerse con datos reales o en un entorno público sin añadir esos controles. El repositorio tampoco contiene actualmente un proyecto de pruebas automatizadas.
+La API no configura autenticación ni autorización; no debe exponerse con datos reales o en un entorno público sin añadir esos controles. Las pruebas automatizadas actuales se centran en las entidades del dominio.
 
 La configuración local ofrece HTTP y HTTPS para facilitar el desarrollo; usa HTTPS para todas las llamadas, porque una redirección no cifra la solicitud HTTP original. En producción, expón la API solo mediante HTTPS, directamente o terminando TLS en un proxy inverso o balanceador correctamente configurado. Si mantienes HTTP en el borde para redirigir, no lo consideres un canal seguro ni permitas que reciba datos sensibles.
 
