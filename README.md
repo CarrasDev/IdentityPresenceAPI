@@ -85,10 +85,11 @@ Si el certificado local no está disponible o el navegador muestra una advertenc
 
 ## Pruebas
 
-El proyecto `Domain.Tests` contiene pruebas unitarias xUnit para las entidades del dominio. No necesitan SQL Server ni que la API esté en ejecución. Desde la raíz del repositorio, ejecútalas con:
+Los proyectos `Domain.Tests` y `Application.Tests` contienen pruebas unitarias xUnit para las entidades del dominio y los casos de uso, respectivamente. No necesitan SQL Server ni que la API esté en ejecución. Desde la raíz del repositorio, ejecútalas con:
 
 ```bash
 dotnet test Domain.Tests/Domain.Tests.csproj
+dotnet test Application.Tests/Application.Tests.csproj
 ```
 
 También pueden ejecutarse desde el Explorador de pruebas de Visual Studio.
@@ -158,17 +159,18 @@ También se pueden enviar `personId` para la entrada y `visitId` para la salida.
 ## Estructura del repositorio
 
 ```text
-Aplication/   DTOs y casos de uso
-Data/         DbContext, repositorios y migraciones
-Domain/       Entidades y abstracciones
-Domain.Tests/ Pruebas unitarias del dominio con xUnit
-WebApi/       Configuración y endpoints HTTP
-Docs/         Especificación OpenAPI y recursos visuales
+Aplication/       DTOs y casos de uso
+Application.Tests/ Pruebas unitarias de los casos de uso
+Data/             DbContext, repositorios y migraciones
+Domain/           Entidades y abstracciones
+Domain.Tests/     Pruebas unitarias del dominio con xUnit
+WebApi/           Configuración y endpoints HTTP
+Docs/             Especificación OpenAPI y recursos visuales
 ```
 
 ## Alcance actual
 
-La API no configura autenticación ni autorización; no debe exponerse con datos reales o en un entorno público sin añadir esos controles. Las pruebas automatizadas actuales se centran en las entidades del dominio.
+La API no configura autenticación ni autorización; no debe exponerse con datos reales o en un entorno público sin añadir esos controles. Las pruebas automatizadas actuales se centran en las entidades del dominio y los casos de uso.
 
 La configuración local ofrece HTTP y HTTPS para facilitar el desarrollo; usa HTTPS para todas las llamadas, porque una redirección no cifra la solicitud HTTP original. En producción, expón la API solo mediante HTTPS, directamente o terminando TLS en un proxy inverso o balanceador correctamente configurado. Si mantienes HTTP en el borde para redirigir, no lo consideres un canal seguro ni permitas que reciba datos sensibles.
 
