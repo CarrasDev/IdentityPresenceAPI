@@ -92,7 +92,13 @@ dotnet test Domain.Tests/Domain.Tests.csproj
 dotnet test Application.Tests/Application.Tests.csproj
 ```
 
-También pueden ejecutarse desde el Explorador de pruebas de Visual Studio.
+El proyecto `Data.integrationTests` prueba la configuración, las migraciones y los repositorios contra SQL Server LocalDB. Requiere Windows, la instancia `(localdb)\MSSQLLocalDB` y permisos para crear y eliminar bases de datos. Cada prueba que necesita SQL Server crea una base independiente con el prefijo `IdentityPresence_Test_`, aplica las migraciones y la elimina al finalizar; no utiliza `RegisterDB`. Si se interrumpe el proceso, puede quedar una base temporal que deberá eliminarse manualmente tras comprobar su nombre.
+
+```bash
+dotnet test Data.integrationTests/Data.integrationTests.csproj
+```
+
+Si LocalDB no está disponible, las pruebas de integración fallan explícitamente. También pueden ejecutarse desde el Explorador de pruebas de Visual Studio.
 
 ## Endpoints
 
@@ -159,18 +165,19 @@ También se pueden enviar `personId` para la entrada y `visitId` para la salida.
 ## Estructura del repositorio
 
 ```text
-Aplication/       DTOs y casos de uso
+Aplication/        DTOs y casos de uso
 Application.Tests/ Pruebas unitarias de los casos de uso
-Data/             DbContext, repositorios y migraciones
-Domain/           Entidades y abstracciones
-Domain.Tests/     Pruebas unitarias del dominio con xUnit
+Data/              DbContext, repositorios y migraciones
+Data.integrationTests/ Pruebas de integración de Data con LocalDB
+Domain/            Entidades y abstracciones
+Domain.Tests/      Pruebas unitarias del dominio con xUnit
 WebApi/           Configuración y endpoints HTTP
 Docs/             Especificación OpenAPI y recursos visuales
 ```
 
 ## Alcance actual
 
-La API no configura autenticación ni autorización; no debe exponerse con datos reales o en un entorno público sin añadir esos controles. Las pruebas automatizadas actuales se centran en las entidades del dominio y los casos de uso.
+La API no configura autenticación ni autorización; no debe exponerse con datos reales o en un entorno público sin añadir esos controles. Las pruebas automatizadas cubren las entidades del dominio, los casos de uso y la persistencia con LocalDB.
 
 La configuración local ofrece HTTP y HTTPS para facilitar el desarrollo; usa HTTPS para todas las llamadas, porque una redirección no cifra la solicitud HTTP original. En producción, expón la API solo mediante HTTPS, directamente o terminando TLS en un proxy inverso o balanceador correctamente configurado. Si mantienes HTTP en el borde para redirigir, no lo consideres un canal seguro ni permitas que reciba datos sensibles.
 
