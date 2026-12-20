@@ -13,6 +13,7 @@ public class MigrationEvolutionTests
 {
     private const string InitialMigration = "20261002143640_InitialCreate";
     private const string VisitsMigration = "20261016104524_AddVisitsTable";
+    private const string ConcurrencyMigration = "20261220014800_EnforceVisitConcurrency";
     private const string DatabasePrefix = "IdentityPresence_MigrationTest_";
 
     [Fact]
@@ -56,7 +57,7 @@ public class MigrationEvolutionTests
             {
                 await initial.GetService<IMigrator>().MigrateAsync(InitialMigration);
                 Assert.Equal(new[] { InitialMigration }, await initial.Database.GetAppliedMigrationsAsync());
-                Assert.Equal(new[] { VisitsMigration }, await initial.Database.GetPendingMigrationsAsync());
+                Assert.Equal(new[] { VisitsMigration, ConcurrencyMigration }, await initial.Database.GetPendingMigrationsAsync());
             }
 
             await using (var sql = new SqlConnection(connection.ConnectionString))
@@ -88,6 +89,9 @@ public class MigrationEvolutionTests
             {
                 await upgrade.GetService<IMigrator>().MigrateAsync(VisitsMigration);
                 Assert.Equal(new[] { InitialMigration, VisitsMigration }, await upgrade.Database.GetAppliedMigrationsAsync());
+                Assert.Equal(new[] { ConcurrencyMigration }, await upgrade.Database.GetPendingMigrationsAsync());
+                await upgrade.GetService<IMigrator>().MigrateAsync(ConcurrencyMigration);
+                Assert.Equal(new[] { InitialMigration, VisitsMigration, ConcurrencyMigration }, await upgrade.Database.GetAppliedMigrationsAsync());
                 Assert.Empty(await upgrade.Database.GetPendingMigrationsAsync());
             }
 
@@ -107,8 +111,8 @@ public class MigrationEvolutionTests
 
             await using (var repeat = new ApplicationDbContext(options))
             {
-                await repeat.GetService<IMigrator>().MigrateAsync(VisitsMigration);
-                Assert.Equal(new[] { InitialMigration, VisitsMigration }, await repeat.Database.GetAppliedMigrationsAsync());
+                await repeat.GetService<IMigrator>().MigrateAsync(ConcurrencyMigration);
+                Assert.Equal(new[] { InitialMigration, VisitsMigration, ConcurrencyMigration }, await repeat.Database.GetAppliedMigrationsAsync());
                 Assert.Empty(await repeat.Database.GetPendingMigrationsAsync());
             }
 

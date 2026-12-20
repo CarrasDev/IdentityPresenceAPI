@@ -84,29 +84,46 @@ public class PersonEndpointsTests : ApiTestBase
     }
 
     [Fact]
+    public async Task CreatePerson_ConcurrentDuplicateCodes_OnlyOneIsPersisted()
+    {
+        var responses = await Task.WhenAll(Enumerable.Range(0, 8)
+            .Select(_ => Client.PostAsJsonAsync("/api/persons", Person("race"))));
+
+        var created = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Created);
+        var createdId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(7, responses.Count(response => response.StatusCode == HttpStatusCode.Conflict));
+        foreach (var response in responses.Where(response => response.StatusCode == HttpStatusCode.Conflict))
+        {
+            await AssertProblemAsync(response, HttpStatusCode.Conflict);
+        }
+
+        await using var scope = CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var person = Assert.Single(await db.Persons.ToArrayAsync());
+        Assert.Equal(createdId, person.Id);
+        Assert.Equal("RACE", person.Code);
+        Assert.Empty(await db.Visits.ToArrayAsync());
+    }
+
+    [Fact]
     public async Task Persons_InvalidAndMissingRequests_DoNotChangePersistedRows()
     {
         var created = await Client.PostAsJsonAsync("/api/persons", Person("abc"));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var missing = Guid.NewGuid();
-        var duplicate = await Client.PostAsJsonAsync("/api/persons", Person("ABC"));
+        var duplicate = await Client.PostAsJsonAsync("/api/persons", Person(" abc ", "Bea"));
         var invalid = await Client.PostAsJsonAsync("/api/persons", Person("ab"));
         var mismatch = await Client.PutAsJsonAsync($"/api/persons/{id}", new { id = missing, firstName = "Luis", lastName = "Perez", email = "luis@example.com", phoneNumber = "7654321" });
         var invalidUpdate = await Client.PutAsJsonAsync($"/api/persons/{id}", new { id, firstName = "A", lastName = "Perez", email = "luis@example.com", phoneNumber = "7654321" });
         var missingUpdate = await Client.PutAsJsonAsync($"/api/persons/{missing}", new { id = missing, firstName = "Luis", lastName = "Perez", email = "luis@example.com", phoneNumber = "7654321" });
-        Assert.Equal(HttpStatusCode.BadRequest, duplicate.StatusCode);
-        Assert.False(string.IsNullOrEmpty((await duplicate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString()));
-        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, mismatch.StatusCode);
-        Assert.Equal("ID in the URL does not match ID in the request body.", await mismatch.Content.ReadFromJsonAsync<string>());
-        Assert.Equal(HttpStatusCode.BadRequest, invalidUpdate.StatusCode);
-        Assert.False(string.IsNullOrEmpty((await invalidUpdate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString()));
-        Assert.Equal(HttpStatusCode.NotFound, missingUpdate.StatusCode);
-        Assert.False(string.IsNullOrEmpty((await missingUpdate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString()));
+        await AssertProblemAsync(duplicate, HttpStatusCode.Conflict);
+        await AssertProblemAsync(invalid, HttpStatusCode.BadRequest);
+        await AssertProblemAsync(mismatch, HttpStatusCode.BadRequest);
+        await AssertProblemAsync(invalidUpdate, HttpStatusCode.BadRequest);
+        await AssertProblemAsync(missingUpdate, HttpStatusCode.NotFound);
         var missingCode = await Client.GetAsync("/api/persons/code/notfound");
-        Assert.Equal(HttpStatusCode.NotFound, missingCode.StatusCode);
-        Assert.False(string.IsNullOrEmpty((await missingCode.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString()));
+        await AssertProblemAsync(missingCode, HttpStatusCode.NotFound);
         Assert.Equal(HttpStatusCode.NotFound, (await Client.DeleteAsync($"/api/persons/{missing}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Client.GetAsync("/api/persons/not-a-guid")).StatusCode);
         using var malformed = new StringContent("{", Encoding.UTF8, "application/json");
@@ -117,6 +134,10 @@ public class PersonEndpointsTests : ApiTestBase
         var person = Assert.Single(await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Persons.ToArrayAsync());
         Assert.Equal(id, person.Id);
         Assert.Equal("Ana", person.FirstName);
+        Assert.Equal("Garcia", person.LastName);
+        Assert.Equal("ana@example.com", person.Email);
+        Assert.Equal("1234567", person.PhoneNumber);
         Assert.Equal("ABC", person.Code);
+        Assert.Empty(await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Visits.ToArrayAsync());
     }
 }

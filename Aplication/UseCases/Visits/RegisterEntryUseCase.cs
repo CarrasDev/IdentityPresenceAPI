@@ -1,4 +1,5 @@
 ﻿using Application.DTOs.Visits;
+using Application.Exceptions;
 using Domain;
 using Domain.Abstractions;
 using System;
@@ -12,54 +13,51 @@ namespace Application.UseCases.Visits
         private readonly IRepository<VisitEntity, Guid> _repository;
         private readonly IVisitRepository<VisitEntity> _visitRepository;
         private readonly ICodeRepository<PersonEntity> _personRepository;
+        private readonly IRepository<PersonEntity, Guid> _persons;
 
         public RegisterEntryUseCase(
             IRepository<VisitEntity, Guid> repository,
             IVisitRepository<VisitEntity> visitRepository,
-            ICodeRepository<PersonEntity> personRepository)
+            ICodeRepository<PersonEntity> personRepository,
+            IRepository<PersonEntity, Guid> persons)
         {
             _repository = repository;
             _visitRepository = visitRepository;
             _personRepository = personRepository;
+            _persons = persons;
         }
 
-        public async Task<VisitEntity> ExecuteAsync(RegisterEntryDto dto)
+        public async Task<RegisterEntryResult> ExecuteAsync(RegisterEntryDto dto)
         {
-            Guid personId;
+            PersonEntity person;
+            VisitEntity visit;
 
             if (dto.PersonId.HasValue)
             {
-                personId = dto.PersonId.Value;
+                visit = DomainValidation.Execute(() => new VisitEntity(dto.PersonId.Value, dto.EntryTime));
+                person = await _persons.GetByIdAsync(visit.PersonId)
+                    ?? throw new ResourceNotFoundException("No se encontró la persona de la visita.");
             }
             else if (!string.IsNullOrWhiteSpace(dto.Code))
             {
-                var person = await _personRepository.GetByCodeAsync(dto.Code);
-                if (person == null)
-                {
-                    throw new InvalidOperationException($"No se encontró una persona con el código: {dto.Code}.");
-                }
-                
-                personId = person.Id;
+                person = await _personRepository.GetByCodeAsync(dto.Code)
+                    ?? throw new ResourceNotFoundException("No se encontró la persona de la visita.");
+                visit = DomainValidation.Execute(() => new VisitEntity(person.Id, dto.EntryTime));
             }
             else
             {
-                throw new InvalidOperationException("Se debe proporcionar un PersonId o un Code para registrar la entrada.");
+                throw new RequestValidationException("Se debe proporcionar un PersonId o un Code para registrar la entrada.");
             }
 
-            if (await _visitRepository.HasActiveVisitAsync(personId))
+            if (await _visitRepository.HasActiveVisitAsync(person.Id))
             {
-                throw new InvalidOperationException("Esta persona ya tiene una visita activa.");
+                throw new ConflictException("Esta persona ya tiene una visita activa.");
             }
-
-            var visit = new VisitEntity(personId, dto.EntryTime);
 
             await _repository.AddAsync(visit);
             await _repository.SaveChangesAsync();
 
-            return await _repository.GetByIdAsync(visit.Id) ??
-                throw new InvalidOperationException("Error al recuperar la visita creada");
-
-
+            return new RegisterEntryResult(visit, person);
         }
 
     }

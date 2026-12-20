@@ -1,4 +1,5 @@
 ﻿using Application.DTOs.Person;
+using Application.Exceptions;
 using Domain;
 using Domain.Abstractions;
 using System;
@@ -21,12 +22,12 @@ namespace Application.UseCases.Persons
 
         public async Task<PersonEntity> ExecuteAsync(CreatePersonDto dto)
         {
-            if (await _codeRepository.ExistsWithCodeAsync(dto.Code))
-            {
-                throw new InvalidOperationException("El código ya existe en el sistema");
-            }
+            var person = DomainValidation.Execute(() => new PersonEntity(dto.Code, dto.FirstName, dto.LastName, dto.Email, dto.PhoneNumber));
 
-            var person = new PersonEntity(dto.Code, dto.FirstName, dto.LastName, dto.Email, dto.PhoneNumber);
+            if (await _codeRepository.ExistsWithCodeAsync(person.Code))
+            {
+                throw new ConflictException("El código ya existe en el sistema");
+            }
 
             await _repository.AddAsync(person);
             await _repository.SaveChangesAsync();

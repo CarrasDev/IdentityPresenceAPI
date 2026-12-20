@@ -1,4 +1,5 @@
-﻿using Domain;
+﻿using Application.Exceptions;
+using Domain;
 using Domain.Abstractions;
 using System;
 using System.Collections.Generic;
@@ -21,7 +22,7 @@ namespace Application.UseCases.Persons
 
             if (person == null)
             {
-                throw new InvalidOperationException($"No se ha encontrado una persona con código: {code}");
+                throw new ResourceNotFoundException($"No se ha encontrado una persona con código: {code}");
             }
 
             return person;

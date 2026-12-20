@@ -2,7 +2,7 @@
   "openapi": "3.0.4",
   "info": {
     "title": "Identity & Presence API",
-    "description": "This API provides identity management, presence tracking, and activity registration for people accessing controlled environments.",
+    "description": "This API provides identity management, presence tracking, and activity registration for people accessing controlled environments. Errors that can still be written use application/problem+json with type, title, status, traceId and optional detail; unexpected errors do not expose internal diagnostics. Visit entry is not idempotent; if a response is lost, check the persisted state before retrying.",
     "contact": {
       "name": "Daniel Carrasco - CarrasDev",
       "url": "https://www.carrasdev.com",
@@ -87,7 +87,7 @@
           "Persons"
         ],
         "summary": "Deletes an existing person.",
-        "description": "Deletes an existing person. Returns 204 if the deletion is successful, or 404 if the person is not found.",
+        "description": "Deletes an existing person. Returns 404 if not found or 409 if the person has visits.",
         "operationId": "DeletePerson",
         "parameters": [
           {
@@ -107,6 +107,9 @@
           "404": {
             "description": "Not Found"
           },
+          "409": {
+            "description": "Conflict"
+          },
           "500": {
             "description": "Internal Server Error"
           }
@@ -119,7 +122,7 @@
           "Persons"
         ],
         "summary": "Creates a new person.",
-        "description": "Creates a new person with the provided details. Returns 201 if the person is successfully created,or 400 if there is a validation error.",
+        "description": "Creates a new person. Returns 400 for invalid data or 409 for an existing code.",
         "operationId": "CreatePerson",
         "requestBody": {
           "content": {
@@ -137,6 +140,9 @@
           },
           "400": {
             "description": "Bad Request"
+          },
+          "409": {
+            "description": "Conflict"
           },
           "500": {
             "description": "Internal Server Error"
@@ -201,10 +207,41 @@
         "operationId": "GetAllVisits",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/VisitResponse" } } } }
           },
           "500": {
             "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/api/visits/{id}": {
+      "get": {
+        "tags": [
+          "Visits"
+        ],
+        "summary": "Get a visit by ID",
+        "description": "Retrieves a visit and its associated person by its unique identifier.",
+        "operationId": "GetVisitById",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VisitResponse" } } }
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -215,7 +252,7 @@
           "Visits"
         ],
         "summary": "Register a new visit entry",
-        "description": "Registers a new visit entry in the system (PersonId or Code).",
+        "description": "Registers a visit and returns its data and the associated person. Location identifies the created visit. Returns 404 if the person is missing or 409 if a visit is active. Not idempotent; check persisted state before retrying after a lost response.",
         "operationId": "RegisterEntry",
         "requestBody": {
           "content": {
@@ -229,10 +266,18 @@
         },
         "responses": {
           "201": {
-            "description": "Created"
+            "description": "Created",
+            "headers": { "Location": { "description": "URI of the created visit.", "schema": { "type": "string", "format": "uri-reference" } } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VisitResponse" } } }
           },
           "400": {
             "description": "Bad Request"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
           },
           "500": {
             "description": "Internal Server Error"
@@ -250,7 +295,8 @@
         "operationId": "GetActiveVisits",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/VisitResponse" } } } }
           },
           "500": {
             "description": "Internal Server Error"
@@ -279,7 +325,8 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/VisitResponse" } } } }
           },
           "500": {
             "description": "Internal Server Error"
@@ -293,7 +340,7 @@
           "Visits"
         ],
         "summary": "Register a visit exit",
-        "description": "Registers the exit of a visit in the system (VisitId or Code).",
+        "description": "Registers an exit. Returns 404 if no visit is found or 409 if it is already closed.",
         "operationId": "RegisterExit",
         "requestBody": {
           "content": {
@@ -307,10 +354,17 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VisitResponse" } } }
           },
           "400": {
             "description": "Bad Request"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
           },
           "500": {
             "description": "Internal Server Error"
@@ -321,6 +375,34 @@
   },
   "components": {
     "schemas": {
+      "VisitResponse": {
+        "type": "object",
+        "required": ["id", "personId", "entryTime", "exitTime", "person", "isActive", "duration"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "personId": { "type": "string", "format": "uuid" },
+          "entryTime": { "type": "string", "format": "date-time" },
+          "exitTime": { "type": "string", "format": "date-time", "nullable": true },
+          "person": { "$ref": "#/components/schemas/PersonResponse" },
+          "isActive": { "type": "boolean" },
+          "duration": { "type": "string", "nullable": true }
+        },
+        "additionalProperties": false
+      },
+      "PersonResponse": {
+        "type": "object",
+        "required": ["id", "code", "firstName", "lastName", "email", "phoneNumber", "fullName"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "code": { "type": "string" },
+          "firstName": { "type": "string" },
+          "lastName": { "type": "string" },
+          "email": { "type": "string" },
+          "phoneNumber": { "type": "string" },
+          "fullName": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
       "CreatePersonDto": {
         "type": "object",
         "properties": {

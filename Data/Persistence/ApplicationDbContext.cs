@@ -100,6 +100,13 @@ namespace Data.Persistence
                 entity.HasIndex(e => e.PersonId);
                 entity.HasIndex(e => e.EntryTime);
                 entity.HasIndex(e => new {e.PersonId, e.ExitTime});  // Índice compuesto para consultas de visitas activas por persona
+                entity.HasIndex(e => e.PersonId, "IX_Visits_ActivePerson")
+                    .IsUnique()
+                    .HasFilter("[ExitTime] IS NULL");
+
+                entity.Property<byte[]>("_rowVersion")
+                    .HasColumnName("RowVersion")
+                    .IsRowVersion();
 
                 entity.Property<DateTime>("CreateAt")
                     .IsRequired()

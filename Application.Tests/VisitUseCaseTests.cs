@@ -1,4 +1,5 @@
 using Application.DTOs.Visits;
+using Application.Exceptions;
 using Application.UseCases.Visits;
 using Domain;
 using Xunit;
@@ -45,18 +46,22 @@ public class VisitUseCaseTests
         var repo = ReturningAddedVisit();
         var visits = new TestVisitRepository();
         var people = new TestCodeRepository { Person = person };
+        var persons = new TestRepository<PersonEntity> { Find = id => id == person.Id ? person : null };
         var dto = new RegisterEntryDto { PersonId = byCode ? null : person.Id, Code = byCode ? "abc" : null, EntryTime = Fixtures.Entry };
 
-        var result = await new RegisterEntryUseCase(repo, visits, people).ExecuteAsync(dto);
+        var result = await new RegisterEntryUseCase(repo, visits, people, persons).ExecuteAsync(dto);
 
-        Assert.Equal(person.Id, result.PersonId);
-        Assert.Equal(Fixtures.Entry, result.EntryTime);
-        Assert.True(result.isActive);
-        Assert.Same(result, Assert.Single(repo.Added));
+        Assert.Equal(person.Id, result.Visit.PersonId);
+        Assert.Equal(Fixtures.Entry, result.Visit.EntryTime);
+        Assert.True(result.Visit.isActive);
+        Assert.Same(result.Visit, Assert.Single(repo.Added));
+        Assert.Same(person, result.Person);
+        Assert.Equal(person.Id, result.Person.Id);
         Assert.Equal(new[] { person.Id }, visits.CheckedPersonIds);
         Assert.Equal(byCode ? new[] { "abc" } : Array.Empty<string>(), people.LookedUpCodes);
-        Assert.Equal(new[] { "Add", "Save", "GetById" }, repo.Calls);
-        Assert.Equal(new[] { result.Id }, repo.RequestedIds);
+        Assert.Equal(byCode ? Array.Empty<Guid>() : new[] { person.Id }, persons.RequestedIds);
+        Assert.Equal(new[] { "Add", "Save" }, repo.Calls);
+        Assert.Empty(repo.RequestedIds);
         Assert.Empty(repo.Updated);
         Assert.Empty(repo.Deleted);
     }
@@ -64,12 +69,15 @@ public class VisitUseCaseTests
     [Fact]
     public async Task RegisterEntry_IdTakesPriorityOverCode()
     {
-        var id = Guid.NewGuid();
+        var person = Fixtures.Person();
+        var id = person.Id;
         var repo = ReturningAddedVisit();
         var visits = new TestVisitRepository();
         var people = new TestCodeRepository();
-        var result = await new RegisterEntryUseCase(repo, visits, people).ExecuteAsync(new RegisterEntryDto { PersonId = id, Code = "ignored", EntryTime = Fixtures.Entry });
-        Assert.Equal(id, result.PersonId);
+        var persons = new TestRepository<PersonEntity> { Find = _ => person };
+        var result = await new RegisterEntryUseCase(repo, visits, people, persons).ExecuteAsync(new RegisterEntryDto { PersonId = id, Code = "ignored", EntryTime = Fixtures.Entry });
+        Assert.Equal(id, result.Visit.PersonId);
+        Assert.Same(person, result.Person);
         Assert.Empty(people.LookedUpCodes);
         Assert.Equal(new[] { id }, visits.CheckedPersonIds);
     }
@@ -78,10 +86,12 @@ public class VisitUseCaseTests
     public async Task RegisterEntry_WithoutEntryTime_UsesUtc()
     {
         var repo = ReturningAddedVisit();
-        var result = await new RegisterEntryUseCase(repo, new TestVisitRepository(), new TestCodeRepository()).ExecuteAsync(new RegisterEntryDto { PersonId = Guid.NewGuid() });
-        Assert.Equal(DateTimeKind.Utc, result.EntryTime.Kind);
-        Assert.NotEqual(default, result.EntryTime);
-        Assert.Same(result, Assert.Single(repo.Added));
+        var person = Fixtures.Person();
+        var persons = new TestRepository<PersonEntity> { Find = _ => person };
+        var result = await new RegisterEntryUseCase(repo, new TestVisitRepository(), new TestCodeRepository(), persons).ExecuteAsync(new RegisterEntryDto { PersonId = person.Id });
+        Assert.Equal(DateTimeKind.Utc, result.Visit.EntryTime.Kind);
+        Assert.NotEqual(default, result.Visit.EntryTime);
+        Assert.Same(result.Visit, Assert.Single(repo.Added));
     }
 
     [Fact]
@@ -90,7 +100,7 @@ public class VisitUseCaseTests
         var repo = new TestRepository<VisitEntity>();
         var visits = new TestVisitRepository();
         var people = new TestCodeRepository();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new RegisterEntryUseCase(repo, visits, people).ExecuteAsync(new RegisterEntryDto { Code = "missing" }));
+        await Assert.ThrowsAsync<ResourceNotFoundException>(() => new RegisterEntryUseCase(repo, visits, people, new TestRepository<PersonEntity>()).ExecuteAsync(new RegisterEntryDto { Code = "missing" }));
         Assert.Equal(new[] { "missing" }, people.LookedUpCodes);
         Assert.Empty(visits.CheckedPersonIds);
         Assert.Empty(repo.Calls);
@@ -105,7 +115,7 @@ public class VisitUseCaseTests
         var repo = new TestRepository<VisitEntity>();
         var visits = new TestVisitRepository();
         var people = new TestCodeRepository();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new RegisterEntryUseCase(repo, visits, people).ExecuteAsync(new RegisterEntryDto { Code = code }));
+        await Assert.ThrowsAsync<RequestValidationException>(() => new RegisterEntryUseCase(repo, visits, people, new TestRepository<PersonEntity>()).ExecuteAsync(new RegisterEntryDto { Code = code }));
         Assert.Empty(people.LookedUpCodes);
         Assert.Empty(visits.CheckedPersonIds);
         Assert.Empty(repo.Calls);
@@ -114,10 +124,12 @@ public class VisitUseCaseTests
     [Fact]
     public async Task RegisterEntry_ActiveVisit_DoesNotWrite()
     {
-        var id = Guid.NewGuid();
+        var person = Fixtures.Person();
+        var id = person.Id;
         var repo = new TestRepository<VisitEntity>();
         var visits = new TestVisitRepository { HasActiveVisit = true };
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new RegisterEntryUseCase(repo, visits, new TestCodeRepository()).ExecuteAsync(new RegisterEntryDto { PersonId = id }));
+        var persons = new TestRepository<PersonEntity> { Find = _ => person };
+        await Assert.ThrowsAsync<ConflictException>(() => new RegisterEntryUseCase(repo, visits, new TestCodeRepository(), persons).ExecuteAsync(new RegisterEntryDto { PersonId = id }));
         Assert.Equal(new[] { id }, visits.CheckedPersonIds);
         Assert.Empty(repo.Calls);
     }
@@ -129,7 +141,7 @@ public class VisitUseCaseTests
         var repo = new TestRepository<VisitEntity>();
         var visits = new TestVisitRepository { HasActiveVisit = true };
         var people = new TestCodeRepository { Person = person };
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new RegisterEntryUseCase(repo, visits, people).ExecuteAsync(new RegisterEntryDto { Code = "abc" }));
+        await Assert.ThrowsAsync<ConflictException>(() => new RegisterEntryUseCase(repo, visits, people, new TestRepository<PersonEntity>()).ExecuteAsync(new RegisterEntryDto { Code = "abc" }));
         Assert.Equal(new[] { "abc" }, people.LookedUpCodes);
         Assert.Equal(new[] { person.Id }, visits.CheckedPersonIds);
         Assert.Empty(repo.Calls);
@@ -140,32 +152,38 @@ public class VisitUseCaseTests
     {
         var repo = new TestRepository<VisitEntity>();
         var visits = new TestVisitRepository();
-        var error = await Assert.ThrowsAsync<ArgumentException>(() => new RegisterEntryUseCase(repo, visits, new TestCodeRepository()).ExecuteAsync(new RegisterEntryDto { PersonId = Guid.Empty }));
+        var persons = new TestRepository<PersonEntity>();
+        var error = await Assert.ThrowsAsync<RequestValidationException>(() => new RegisterEntryUseCase(repo, visits, new TestCodeRepository(), persons).ExecuteAsync(new RegisterEntryDto { PersonId = Guid.Empty }));
         Assert.Equal("personId", error.ParamName);
-        Assert.Equal(new[] { Guid.Empty }, visits.CheckedPersonIds);
+        Assert.Empty(persons.Calls);
+        Assert.Empty(visits.CheckedPersonIds);
         Assert.Empty(repo.Calls);
     }
 
     [Fact]
-    public async Task RegisterEntry_MissingReadAfterSave_ThrowsAfterPersisting()
+    public async Task RegisterEntry_MissingPersonById_DoesNotWrite()
     {
         var repo = new TestRepository<VisitEntity>();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new RegisterEntryUseCase(repo, new TestVisitRepository(), new TestCodeRepository()).ExecuteAsync(new RegisterEntryDto { PersonId = Guid.NewGuid(), EntryTime = Fixtures.Entry }));
-        var added = Assert.Single(repo.Added);
-        Assert.Equal(new[] { added.Id }, repo.RequestedIds);
-        Assert.Equal(new[] { "Add", "Save", "GetById" }, repo.Calls);
+        var visits = new TestVisitRepository();
+        var persons = new TestRepository<PersonEntity>();
+        var id = Guid.NewGuid();
+        await Assert.ThrowsAsync<ResourceNotFoundException>(() => new RegisterEntryUseCase(repo, visits, new TestCodeRepository(), persons).ExecuteAsync(new RegisterEntryDto { PersonId = id, EntryTime = Fixtures.Entry }));
+        Assert.Equal(new[] { id }, persons.RequestedIds);
+        Assert.Empty(visits.CheckedPersonIds);
+        Assert.Empty(repo.Calls);
     }
 
     [Theory]
     [InlineData("Add")]
     [InlineData("Save")]
-    [InlineData("GetById")]
     public async Task RegisterEntry_RepositoryFailure_PropagatesWithoutFurtherCalls(string failurePoint)
     {
         var repo = ReturningAddedVisit();
         repo.FailOn = failurePoint;
-        Assert.Same(repo.Failure, await Assert.ThrowsAsync<InvalidOperationException>(() => new RegisterEntryUseCase(repo, new TestVisitRepository(), new TestCodeRepository()).ExecuteAsync(new RegisterEntryDto { PersonId = Guid.NewGuid(), EntryTime = Fixtures.Entry })));
-        var expected = failurePoint == "Add" ? new[] { "Add" } : failurePoint == "Save" ? new[] { "Add", "Save" } : new[] { "Add", "Save", "GetById" };
+        var person = Fixtures.Person();
+        var persons = new TestRepository<PersonEntity> { Find = _ => person };
+        Assert.Same(repo.Failure, await Assert.ThrowsAsync<InvalidOperationException>(() => new RegisterEntryUseCase(repo, new TestVisitRepository(), new TestCodeRepository(), persons).ExecuteAsync(new RegisterEntryDto { PersonId = person.Id, EntryTime = Fixtures.Entry })));
+        var expected = failurePoint == "Add" ? new[] { "Add" } : new[] { "Add", "Save" };
         Assert.Equal(expected, repo.Calls);
     }
 
@@ -175,9 +193,13 @@ public class VisitUseCaseTests
         var failure = new Exception("lookup failed");
         var repo = new TestRepository<VisitEntity>();
         var people = new TestCodeRepository { Failure = failure };
-        Assert.Same(failure, await Assert.ThrowsAsync<Exception>(() => new RegisterEntryUseCase(repo, new TestVisitRepository(), people).ExecuteAsync(new RegisterEntryDto { Code = "abc" })));
+        var person = Fixtures.Person();
+        var persons = new TestRepository<PersonEntity> { Find = _ => person };
+        Assert.Same(failure, await Assert.ThrowsAsync<Exception>(() => new RegisterEntryUseCase(repo, new TestVisitRepository(), people, persons).ExecuteAsync(new RegisterEntryDto { Code = "abc" })));
         var visits = new TestVisitRepository { Failure = failure };
-        Assert.Same(failure, await Assert.ThrowsAsync<Exception>(() => new RegisterEntryUseCase(repo, visits, new TestCodeRepository()).ExecuteAsync(new RegisterEntryDto { PersonId = Guid.NewGuid() })));
+        Assert.Same(failure, await Assert.ThrowsAsync<Exception>(() => new RegisterEntryUseCase(repo, visits, new TestCodeRepository(), persons).ExecuteAsync(new RegisterEntryDto { PersonId = person.Id })));
+        persons.FailOn = "GetById";
+        Assert.Same(persons.Failure, await Assert.ThrowsAsync<InvalidOperationException>(() => new RegisterEntryUseCase(repo, new TestVisitRepository(), new TestCodeRepository(), persons).ExecuteAsync(new RegisterEntryDto { PersonId = person.Id })));
         Assert.Empty(repo.Calls);
     }
 
@@ -234,7 +256,7 @@ public class VisitUseCaseTests
         var id = Guid.NewGuid();
         var repo = new TestRepository<VisitEntity>();
         var visits = new TestVisitRepository();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new RegisterExitUseCase(repo, visits).ExecuteAsync(new RegisterExitDto { VisitId = id }));
+        await Assert.ThrowsAsync<ResourceNotFoundException>(() => new RegisterExitUseCase(repo, visits).ExecuteAsync(new RegisterExitDto { VisitId = id }));
         Assert.Equal(new[] { id }, repo.RequestedIds);
         Assert.Equal(new[] { "GetById" }, repo.Calls);
         Assert.Empty(visits.RequestedCodes);
@@ -245,7 +267,7 @@ public class VisitUseCaseTests
     {
         var repo = new TestRepository<VisitEntity>();
         var visits = new TestVisitRepository();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new RegisterExitUseCase(repo, visits).ExecuteAsync(new RegisterExitDto { Code = "missing" }));
+        await Assert.ThrowsAsync<ResourceNotFoundException>(() => new RegisterExitUseCase(repo, visits).ExecuteAsync(new RegisterExitDto { Code = "missing" }));
         Assert.Equal(new[] { "missing" }, visits.RequestedCodes);
         Assert.Empty(repo.Calls);
     }
@@ -258,7 +280,7 @@ public class VisitUseCaseTests
     {
         var repo = new TestRepository<VisitEntity>();
         var visits = new TestVisitRepository();
-        await Assert.ThrowsAsync<ArgumentException>(() => new RegisterExitUseCase(repo, visits).ExecuteAsync(new RegisterExitDto { Code = code }));
+        await Assert.ThrowsAsync<RequestValidationException>(() => new RegisterExitUseCase(repo, visits).ExecuteAsync(new RegisterExitDto { Code = code }));
         Assert.Empty(repo.Calls);
         Assert.Empty(visits.RequestedCodes);
     }
@@ -270,7 +292,7 @@ public class VisitUseCaseTests
     {
         var visit = Fixtures.Visit();
         var repo = new TestRepository<VisitEntity> { Find = _ => visit };
-        var error = await Assert.ThrowsAsync<ArgumentException>(() => new RegisterExitUseCase(repo, new TestVisitRepository()).ExecuteAsync(new RegisterExitDto { VisitId = visit.Id, ExitTime = Fixtures.Entry.AddTicks(ticks) }));
+        var error = await Assert.ThrowsAsync<RequestValidationException>(() => new RegisterExitUseCase(repo, new TestVisitRepository()).ExecuteAsync(new RegisterExitDto { VisitId = visit.Id, ExitTime = Fixtures.Entry.AddTicks(ticks) }));
         Assert.Equal("exitTime", error.ParamName);
         Assert.Null(visit.ExitTime);
         Assert.Null(visit.Duration);
@@ -285,7 +307,7 @@ public class VisitUseCaseTests
         var firstExit = Fixtures.Entry.AddHours(1);
         visit.RegisterExit(firstExit);
         var repo = new TestRepository<VisitEntity> { Find = _ => visit };
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new RegisterExitUseCase(repo, new TestVisitRepository()).ExecuteAsync(new RegisterExitDto { VisitId = visit.Id, ExitTime = firstExit.AddHours(1) }));
+        await Assert.ThrowsAsync<ConflictException>(() => new RegisterExitUseCase(repo, new TestVisitRepository()).ExecuteAsync(new RegisterExitDto { VisitId = visit.Id, ExitTime = firstExit.AddHours(1) }));
         Assert.Equal(firstExit, visit.ExitTime);
         Assert.Equal(TimeSpan.FromHours(1), visit.Duration);
         Assert.False(visit.isActive);

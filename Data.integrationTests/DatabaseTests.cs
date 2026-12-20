@@ -11,7 +11,7 @@ public class DatabaseTests : LocalDbTest
     public async Task Migrations_AreAppliedAndSchemaSupportsBothEntities()
     {
         await using var context = CreateContext();
-        Assert.Equal(new[] { "20261002143640_InitialCreate", "20261016104524_AddVisitsTable" }, await context.Database.GetAppliedMigrationsAsync());
+        Assert.Equal(new[] { "20261002143640_InitialCreate", "20261016104524_AddVisitsTable", "20261220014800_EnforceVisitConcurrency" }, await context.Database.GetAppliedMigrationsAsync());
         Assert.Empty(await context.Database.GetPendingMigrationsAsync());
         var person = Person("ABC");
         var visit = new VisitEntity(person.Id, Entry);

@@ -48,6 +48,7 @@ public class VisitRepositoryTests : LocalDbTest
         var person = Person("ABC");
         var visit = new VisitEntity(person.Id, Entry);
         var other = new VisitEntity(person.Id, Entry.AddHours(2));
+        other.RegisterExit(Entry.AddHours(3));
         await using var writer = CreateContext();
         writer.Persons.Add(person);
         await writer.SaveChangesAsync();

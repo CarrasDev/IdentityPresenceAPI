@@ -6,6 +6,8 @@ namespace Domain
 {
     public class VisitEntity
     {
+        private byte[] _rowVersion = null!;
+
         public Guid Id { get; private set; }
         public Guid PersonId { get; private set; }
         public DateTime EntryTime { get; private set; }

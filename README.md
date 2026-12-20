@@ -11,7 +11,7 @@ API REST para gestionar personas y registrar sus entradas y salidas en espacios 
 - Aplicar validaciones en el dominio: códigos únicos, datos personales obligatorios y horarios de salida posteriores a la entrada.
 - Mantener el esquema de SQL Server mediante migraciones de Entity Framework Core.
 
-Los códigos se guardan en mayúsculas y los correos en minúsculas. Si no se proporciona una hora de entrada o salida, la API utiliza la hora UTC actual. La aplicación impide registrar otra visita activa para una persona que ya tiene una; esta comprobación se realiza en la capa de aplicación.
+Los códigos se guardan en mayúsculas y los correos en minúsculas. Si no se proporciona una hora de entrada o salida, la API utiliza la hora UTC actual. Un índice único filtrado impide más de una visita activa por persona y `rowversion` detecta actualizaciones concurrentes. La migración de concurrencia se detiene si ya hay visitas activas duplicadas; deben revisarse y resolverse manualmente antes de volver a aplicarla.
 
 ## Arquitectura
 
@@ -98,7 +98,9 @@ El proyecto `Data.integrationTests` prueba la configuración, las migraciones y 
 dotnet test Data.integrationTests/Data.integrationTests.csproj
 ```
 
-Si LocalDB no está disponible, las pruebas de integración fallan explícitamente. También pueden ejecutarse desde el Explorador de pruebas de Visual Studio.
+Las pruebas `WebApi.IntegrationTests` usan `WebApplicationFactory`, HTTP y bases LocalDB aisladas con el prefijo `IdentityPresence_WebApiTest_`. También requieren permisos de creación y eliminación. Ejecuta `dotnet test WebApi.IntegrationTests/WebApi.IntegrationTests.csproj` o utiliza el Explorador de pruebas de Visual Studio.
+
+Si LocalDB no está disponible, las pruebas de integración fallan explícitamente. Una interrupción del proceso puede dejar bases temporales que deben revisarse y eliminarse manualmente.
 
 ## Endpoints
 
@@ -109,17 +111,21 @@ Todas las rutas están bajo `/api`.
 | `GET` | `/persons` | Lista personas | `200` |
 | `GET` | `/persons/{id}` | Obtiene una persona por GUID | `200`, `404` |
 | `GET` | `/persons/code/{code}` | Busca por código | `200`, `404` |
-| `POST` | `/persons` | Crea una persona | `201`, `400` |
+| `POST` | `/persons` | Crea una persona | `201`, `400`, `409` |
 | `PUT` | `/persons/{id}` | Actualiza sus datos personales | `200`, `400`, `404` |
-| `DELETE` | `/persons/{id}` | Elimina una persona | `204`, `404` |
+| `DELETE` | `/persons/{id}` | Elimina una persona | `204`, `404`, `409` |
 | `GET` | `/visits` | Lista visitas | `200` |
 | `GET` | `/visits/{id}` | Obtiene una visita por GUID | `200`, `404` |
 | `GET` | `/visits/active` | Lista visitas sin salida registrada | `200` |
 | `GET` | `/visits/person/{personId}` | Consulta el historial de una persona | `200` |
-| `POST` | `/visits/entry` | Registra una entrada por `personId` o `code` | `201`, `400` |
-| `POST` | `/visits/exit` | Registra una salida por `visitId` o `code` | `200`, `400` |
+| `POST` | `/visits/entry` | Registra una entrada por `personId` o `code` | `201`, `400`, `404`, `409` |
+| `POST` | `/visits/exit` | Registra una salida por `visitId` o `code` | `200`, `400`, `404`, `409` |
 
-Los identificadores `id`, `personId` y `visitId` son GUID. Las horas opcionales `entryTime` y `exitTime` aceptan fechas ISO 8601; se recomienda incluir la zona horaria, por ejemplo `2026-10-30T12:00:00Z`.
+Los identificadores `id`, `personId` y `visitId` son GUID. Las horas opcionales `entryTime` y `exitTime` aceptan fechas ISO 8601; se recomienda incluir la zona horaria, por ejemplo `2026-10-30T12:00:00Z`. Para registrar una salida por código se busca una visita activa: si no existe ninguna, se devuelve `404`, incluso si la persona tiene visitas cerradas. Para una visita cerrada identificada por `visitId`, se devuelve `409`.
+
+Los errores que todavía pueden escribirse se devuelven como `application/problem+json` con `type`, `title`, `status`, `traceId` y, cuando corresponde, `detail`. Esta estructura sustituye a los anteriores cuerpos `{ "error": ... }` y a las cadenas JSON; los clientes deben adaptarse. Se devuelven detalles genéricos, también en `500`, y la excepción inesperada se registra internamente con su identificador de seguimiento. Si `Accept` no admite JSON, se prioriza igualmente ProblemDetails. Cuando la respuesta ya ha comenzado no es posible cambiar su estado ni sustituir su contenido; el servidor puede abortarla.
+
+Una respuesta de entrada puede perderse después de confirmar el guardado. La operación no es idempotente: un reintento mientras exista una visita activa devuelve `409`, pero si esta ya se cerró puede crear otra. Consulta el estado antes de reintentar; un conflicto no demuestra que la visita activa corresponda al intento anterior. Los datos de la persona en el `201` reflejan la lectura previa al guardado y pueden quedar desactualizados ante cambios concurrentes.
 
 ### Ejemplos
 

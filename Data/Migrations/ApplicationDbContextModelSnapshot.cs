@@ -96,6 +96,13 @@ namespace Data.Migrations
                         .HasColumnType("datetime2")
                         .HasDefaultValueSql("GETUTCDATE()");
 
+                    b.Property<byte[]>("_rowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion")
+                        .HasColumnName("RowVersion");
+
                     b.HasKey("Id");
 
                     b.HasIndex("EntryTime");
@@ -103,6 +110,10 @@ namespace Data.Migrations
                     b.HasIndex("PersonId");
 
                     b.HasIndex("PersonId", "ExitTime");
+
+                    b.HasIndex(new[] { "PersonId" }, "IX_Visits_ActivePerson")
+                        .IsUnique()
+                        .HasFilter("[ExitTime] IS NULL");
 
                     b.ToTable("Visits", (string)null);
                 });

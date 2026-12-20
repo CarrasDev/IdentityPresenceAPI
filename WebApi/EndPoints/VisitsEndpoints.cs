@@ -1,5 +1,10 @@
 ﻿using Application.DTOs.Visits;
+using Application.Exceptions;
 using Application.UseCases.Visits;
+using Data.Persistence;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using WebApi.DTOs;
 
 namespace WebApi.EndPoints
 {
@@ -12,94 +17,84 @@ namespace WebApi.EndPoints
 
             group.MapGet("/", async (GetAllVisitsUseCase useCase) =>
             {
-                try
-                {
-                    var visits = await useCase.ExecuteAsync();
-                    return Results.Ok(visits);                                       // Status 200 OK
-                }
-                catch(Exception ex)
-                {
-                    return Results.InternalServerError(new { error = ex.Message });  // Status 500 Internal Server Error
-                }
+                var visits = await useCase.ExecuteAsync();
+                return Results.Ok(visits);
             }).WithName("GetAllVisits")
               .WithSummary("Get all visits")
               .WithDescription("Retrieves a list of all visits from the system.")
-              .Produces(StatusCodes.Status200OK)
+              .Produces<IEnumerable<VisitResponse>>(StatusCodes.Status200OK)
               .Produces(StatusCodes.Status500InternalServerError);
 
 
             group.MapGet("/{id:guid}", async (Guid id, GetVisitByIdUseCase useCase) =>
             {
                 var visit = await useCase.ExecuteAsync(id);
-                return visit is null
-                    ? Results.NotFound(new { error = $"No se encontró una visita con el ID: {id}" })
-                    : Results.Ok(visit);
+                if (visit is null)
+                    throw new ResourceNotFoundException("No se encontró la visita.");
+                return Results.Ok(visit);
             }).WithName("GetVisitById")
               .WithSummary("Get a visit by ID")
               .WithDescription("Retrieves a visit and its associated person by its unique identifier.")
-              .Produces(StatusCodes.Status200OK)
+              .Produces<VisitResponse>(StatusCodes.Status200OK)
               .Produces(StatusCodes.Status404NotFound);
 
-            group.MapPost("/entry", async (RegisterEntryDto dto, RegisterEntryUseCase useCase) =>
+            group.MapPost("/entry", async (RegisterEntryDto dto, RegisterEntryUseCase useCase, ApplicationDbContext db) =>
             {
                 try
                 {
-                    var visit = await useCase.ExecuteAsync(dto);
-                    return Results.CreatedAtRoute("GetVisitById", new { id = visit.Id }, visit);
+                    var result = await useCase.ExecuteAsync(dto);
+                    var response = VisitResponse.From(result.Visit, result.Person);
+                    return Results.CreatedAtRoute("GetVisitById", new { id = response.Id }, response);
                 }
-                catch (InvalidOperationException ex)
+                catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 }
+                    && ex.Entries.Count == 1 && ex.Entries[0].State == EntityState.Added
+                    && ex.Entries[0].Entity is Domain.VisitEntity)
                 {
-                    return Results.BadRequest(new { error = ex.Message });          // Status 400 Bad Request
+                    var visit = (Domain.VisitEntity)ex.Entries[0].Entity;
+                    var otherUniqueIndexes = await db.Database.SqlQueryRaw<int>(
+                        "SELECT COUNT(*) AS [Value] FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.Visits') AND is_unique = 1 AND is_primary_key = 0 AND is_unique_constraint = 0 AND name <> N'IX_Visits_ActivePerson'").SingleAsync();
+                    if (otherUniqueIndexes == 0 && await db.Visits.AnyAsync(existing => existing.PersonId == visit.PersonId && existing.ExitTime == null))
+                        throw new ConflictException("Esta persona ya tiene una visita activa.");
+                    throw;
                 }
-                catch (ArgumentException ex)
+                catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 547 }
+                    && ex.Entries.Count == 1 && ex.Entries[0].State == EntityState.Added
+                    && ex.Entries[0].Entity is Domain.VisitEntity)
                 {
-                    return Results.BadRequest(new { error = ex.Message });          // Status 400 Bad Request
+                    var visit = (Domain.VisitEntity)ex.Entries[0].Entity;
+                    if (!await db.Persons.AnyAsync(person => person.Id == visit.PersonId))
+                        throw new ResourceNotFoundException("No se encontró la persona de la visita.");
+                    throw;
                 }
-                catch (Exception ex)
-                {
-                    return Results.InternalServerError(new { error = ex.Message });  // Status 500 Internal Server Error
-                }
-            }).WithName("RegisterEntry")
-              .WithSummary("Register a new visit entry")
-              .WithDescription("Registers a new visit entry in the system (PersonId or Code).")
-              .Produces(StatusCodes.Status201Created)
+                }).WithName("RegisterEntry")
+                  .WithSummary("Register a new visit entry")
+                  .WithDescription("Registers a visit and returns its data and the associated person. Location identifies the created visit. Returns 404 if the person is missing or 409 if a visit is active. Not idempotent; check persisted state before retrying after a lost response.")
+              .Produces<VisitResponse>(StatusCodes.Status201Created, "application/json")
               .Produces(StatusCodes.Status400BadRequest)
+              .Produces(StatusCodes.Status404NotFound)
+              .Produces(StatusCodes.Status409Conflict)
               .Produces(StatusCodes.Status500InternalServerError);
 
 
             group.MapGet("/active", async (GetActiveVisitsUseCase useCase) =>
             {
-                try
-                {
-                    var visits = await useCase.ExecuteAsync();
-                    return Results.Ok(visits);                                       // Status 200 OK
-                }
-                catch (Exception ex)
-                {
-                    return Results.InternalServerError(new { error = ex.Message });  // Status 500 Internal Server Error
-                }
+                var visits = await useCase.ExecuteAsync();
+                return Results.Ok(visits);
             }).WithName("GetActiveVisits")
               .WithSummary("Get all active visits")
               .WithDescription("Retrieves a list of all active visits from the system and persons associated with them.")
-              .Produces(StatusCodes.Status200OK)
+              .Produces<IEnumerable<VisitResponse>>(StatusCodes.Status200OK)
               .Produces(StatusCodes.Status500InternalServerError);
 
 
             group.MapGet("/person/{personId:guid}", async (Guid personId, GetVisitsByPersonUseCase useCase) =>
             {
-                try
-                {
-                    var visits = await useCase.ExecuteAsync(personId);
-                    return Results.Ok(visits);                                       // Status 200 OK
-                }
-                catch (Exception ex)
-                {
-                    return Results.InternalServerError(new { error = ex.Message });  // Status 500 Internal Server Error
-                }
+                var visits = await useCase.ExecuteAsync(personId);
+                return Results.Ok(visits);
             }).WithName("GetVisitsByPerson")
               .WithSummary("Get visits by person")
               .WithDescription("Retrieves a list of all visits associated with a specific person.")
-              .Produces(StatusCodes.Status200OK)
+              .Produces<IEnumerable<VisitResponse>>(StatusCodes.Status200OK)
               .Produces(StatusCodes.Status500InternalServerError);
 
 
@@ -110,23 +105,22 @@ namespace WebApi.EndPoints
                     var visit = await useCase.ExecuteAsync(dto);
                     return Results.Ok(visit);                                        // Status 200 OK
                 }
-                catch (InvalidOperationException ex)
+                catch (DbUpdateConcurrencyException ex) when (ex.Entries.Count == 1 && ex.Entries[0].Entity is Domain.VisitEntity)
                 {
-                    return Results.BadRequest(new { error = ex.Message });          // Status 400 Bad Request
-                }
-                catch (ArgumentException ex)
-                {
-                    return Results.BadRequest(new { error = ex.Message });          // Status 400 Bad Request
-                }
-                catch (Exception ex)
-                {
-                    return Results.InternalServerError(new { error = ex.Message });  // Status 500 Internal Server Error
+                    var values = await ex.Entries[0].GetDatabaseValuesAsync();
+                    if (values is null)
+                        throw new ResourceNotFoundException("No se encontró la visita.");
+                    if (values.GetValue<DateTime?>(nameof(Domain.VisitEntity.ExitTime)).HasValue)
+                        throw new ConflictException("La salida ya fue registrada con anterioridad.");
+                    throw;
                 }
             }).WithName("RegisterExit")
               .WithSummary("Register a visit exit")
-              .WithDescription("Registers the exit of a visit in the system (VisitId or Code).")
-              .Produces(StatusCodes.Status200OK)
+              .WithDescription("Registers an exit. Returns 404 if no visit is found or 409 if it is already closed.")
+              .Produces<VisitResponse>(StatusCodes.Status200OK)
               .Produces(StatusCodes.Status400BadRequest)
+              .Produces(StatusCodes.Status404NotFound)
+              .Produces(StatusCodes.Status409Conflict)
               .Produces(StatusCodes.Status500InternalServerError);
 
         }

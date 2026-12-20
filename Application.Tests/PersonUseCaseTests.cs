@@ -1,4 +1,5 @@
 using Application.DTOs.Person;
+using Application.Exceptions;
 using Application.UseCases.Persons;
 using Domain;
 using Xunit;
@@ -26,7 +27,7 @@ public class PersonUseCaseTests
         var codes = new TestCodeRepository();
         var result = await new CreatePersonUseCase(repo, codes).ExecuteAsync(CreateDto());
 
-        Assert.Equal(new[] { " abc " }, codes.CheckedCodes);
+        Assert.Equal(new[] { "ABC" }, codes.CheckedCodes);
         Assert.Same(result, Assert.Single(repo.Added));
         Assert.Equal(new[] { "Add", "Save" }, repo.Calls);
         Assert.NotEqual(Guid.Empty, result.Id);
@@ -43,8 +44,8 @@ public class PersonUseCaseTests
     {
         var repo = new TestRepository<PersonEntity>();
         var codes = new TestCodeRepository { Exists = true };
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new CreatePersonUseCase(repo, codes).ExecuteAsync(CreateDto()));
-        Assert.Equal(new[] { " abc " }, codes.CheckedCodes);
+        await Assert.ThrowsAsync<ConflictException>(() => new CreatePersonUseCase(repo, codes).ExecuteAsync(CreateDto()));
+        Assert.Equal(new[] { "ABC" }, codes.CheckedCodes);
         Assert.Empty(repo.Calls);
     }
 
@@ -54,7 +55,7 @@ public class PersonUseCaseTests
         var repo = new TestRepository<PersonEntity>();
         var dto = CreateDto();
         dto.Email = "invalid";
-        var error = await Assert.ThrowsAsync<ArgumentException>(() => new CreatePersonUseCase(repo, new TestCodeRepository()).ExecuteAsync(dto));
+        var error = await Assert.ThrowsAsync<RequestValidationException>(() => new CreatePersonUseCase(repo, new TestCodeRepository()).ExecuteAsync(dto));
         Assert.Equal("email", error.ParamName);
         Assert.Empty(repo.Calls);
     }
@@ -75,7 +76,7 @@ public class PersonUseCaseTests
             case "lastName": dto.LastName = "a"; break;
             case "phoneNumber": dto.PhoneNumber = "123456"; break;
         }
-        var error = await Assert.ThrowsAsync<ArgumentException>(() => new CreatePersonUseCase(repo, new TestCodeRepository()).ExecuteAsync(dto));
+        var error = await Assert.ThrowsAsync<RequestValidationException>(() => new CreatePersonUseCase(repo, new TestCodeRepository()).ExecuteAsync(dto));
         Assert.Equal(field, error.ParamName);
         Assert.Empty(repo.Calls);
     }
@@ -126,7 +127,7 @@ public class PersonUseCaseTests
     {
         var repo = new TestRepository<PersonEntity>();
         var id = Guid.NewGuid();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new UpdatePersonUseCase(repo).ExecuteAsync(UpdateDto(id)));
+        await Assert.ThrowsAsync<ResourceNotFoundException>(() => new UpdatePersonUseCase(repo).ExecuteAsync(UpdateDto(id)));
         Assert.Equal(new[] { id }, repo.RequestedIds);
         Assert.Equal(new[] { "GetById" }, repo.Calls);
     }
@@ -138,7 +139,7 @@ public class PersonUseCaseTests
         var repo = new TestRepository<PersonEntity> { Find = _ => person };
         var dto = UpdateDto(person.Id);
         dto.Email = "invalid";
-        var error = await Assert.ThrowsAsync<ArgumentException>(() => new UpdatePersonUseCase(repo).ExecuteAsync(dto));
+        var error = await Assert.ThrowsAsync<RequestValidationException>(() => new UpdatePersonUseCase(repo).ExecuteAsync(dto));
         Assert.Equal("email", error.ParamName);
         Assert.Equal("Ana Garcia", person.FullName);
         Assert.Equal("ana@example.com", person.Email);
@@ -161,7 +162,7 @@ public class PersonUseCaseTests
             case "lastName": dto.LastName = "a"; break;
             case "phoneNumber": dto.PhoneNumber = "123456"; break;
         }
-        var error = await Assert.ThrowsAsync<ArgumentException>(() => new UpdatePersonUseCase(repo).ExecuteAsync(dto));
+        var error = await Assert.ThrowsAsync<RequestValidationException>(() => new UpdatePersonUseCase(repo).ExecuteAsync(dto));
         Assert.Equal(field, error.ParamName);
         Assert.Equal("Ana Garcia", person.FullName);
         Assert.Equal("ana@example.com", person.Email);
@@ -200,7 +201,7 @@ public class PersonUseCaseTests
     {
         var repo = new TestRepository<PersonEntity>();
         var id = Guid.NewGuid();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new DeletePersonUseCase(repo).ExecuteAsync(id));
+        await Assert.ThrowsAsync<ResourceNotFoundException>(() => new DeletePersonUseCase(repo).ExecuteAsync(id));
         Assert.Equal(new[] { id }, repo.RequestedIds);
         Assert.Equal(new[] { "GetById" }, repo.Calls);
     }
@@ -226,7 +227,7 @@ public class PersonUseCaseTests
         var useCase = new GetPersonByIdUseCase(repo);
         Assert.Same(person, await useCase.ExecuteAsync(person.Id));
         var missing = Guid.NewGuid();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => useCase.ExecuteAsync(missing));
+        await Assert.ThrowsAsync<ResourceNotFoundException>(() => useCase.ExecuteAsync(missing));
         Assert.Equal(new[] { person.Id, missing }, repo.RequestedIds);
         Assert.Equal(new[] { "GetById", "GetById" }, repo.Calls);
     }
@@ -239,7 +240,7 @@ public class PersonUseCaseTests
         var useCase = new GetPersonByCodeUseCase(codes);
         Assert.Same(person, await useCase.ExecuteAsync("abc"));
         codes.Person = null;
-        await Assert.ThrowsAsync<InvalidOperationException>(() => useCase.ExecuteAsync("missing"));
+        await Assert.ThrowsAsync<ResourceNotFoundException>(() => useCase.ExecuteAsync("missing"));
         Assert.Equal(new[] { "abc", "missing" }, codes.LookedUpCodes);
     }
 

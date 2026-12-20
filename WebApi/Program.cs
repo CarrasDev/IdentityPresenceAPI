@@ -7,22 +7,32 @@ using Domain.Abstractions;
 using Microsoft.OpenApi;
 using System.Reflection;
 using WebApi.EndPoints;
+using WebApi.Errors;
+using WebApi.OpenApi;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options => options.AddOperationTransformer((operation, context, cancellationToken) =>
+{
+    VisitEntryLocationHeader.AddHeader(operation);
+    return Task.CompletedTask;
+}));
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
+builder.Services.Configure<ExceptionHandlerOptions>(options => options.SuppressDiagnosticsCallback = _ => true);
 
 // Swagger
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
+    options.OperationFilter<VisitEntryLocationHeader>();
     options.SwaggerDoc("v1", new Microsoft.OpenApi.OpenApiInfo
     {
         Title = "Identity & Presence API",
         Version = "v1",
-        Description = "This API provides identity management, presence tracking, and activity registration for people accessing controlled environments.",
+        Description = "This API provides identity management, presence tracking, and activity registration for people accessing controlled environments. Errors that can still be written use application/problem+json with type, title, status, traceId and optional detail. Visit entry is not idempotent; if a response is lost, check the persisted state before retrying.",
         Contact = new OpenApiContact
         {
             Name = "Daniel Carrasco - CarrasDev",
@@ -60,6 +70,13 @@ builder.Services.AddScoped<RegisterExitUseCase>();
 
 
 var app = builder.Build();
+
+app.UseExceptionHandler();
+app.UseStatusCodePages(async statusContext =>
+{
+    var context = statusContext.HttpContext;
+    await ApiProblemWriter.WriteAsync(context, context.Response.StatusCode);
+});
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

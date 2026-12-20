@@ -12,6 +12,8 @@ public class VisitEndpointsTests : ApiTestBase
 {
     private static readonly DateTime Entry = new(2025, 1, 2, 10, 0, 0, DateTimeKind.Utc);
 
+    private static Task AssertErrorAsync(HttpResponseMessage response, HttpStatusCode status) => AssertProblemAsync(response, status);
+
     private async Task<Guid> CreatePersonAsync(string code)
     {
         var response = await Client.PostAsJsonAsync("/api/persons", new { code, firstName = "Ana", lastName = "Garcia", email = "ana@example.com", phoneNumber = "1234567" });
@@ -72,8 +74,7 @@ public class VisitEndpointsTests : ApiTestBase
         var noHistory = await Client.GetFromJsonAsync<JsonElement>($"/api/visits/person/{Guid.NewGuid()}");
         Assert.Empty(noHistory.EnumerateArray());
         var duplicate = await Client.PostAsJsonAsync("/api/visits/entry", new { personId, entryTime = Entry.AddHours(2) });
-        Assert.Equal(HttpStatusCode.BadRequest, duplicate.StatusCode);
-        Assert.False(string.IsNullOrEmpty((await duplicate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString()));
+        await AssertProblemAsync(duplicate, HttpStatusCode.Conflict);
         var exitTime = Entry.AddMinutes(30);
         object exitRequest = byCode ? new { code = "abc", exitTime } : new { visitId, exitTime };
         var exit = await Client.PostAsJsonAsync("/api/visits/exit", exitRequest);
@@ -98,9 +99,7 @@ public class VisitEndpointsTests : ApiTestBase
     public async Task GetVisitById_UnknownId_ReturnsNotFound()
     {
         var response = await Client.GetAsync($"/api/visits/{Guid.NewGuid()}");
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("error").GetString()));
+        await AssertProblemAsync(response, HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -129,27 +128,42 @@ public class VisitEndpointsTests : ApiTestBase
         var create = await Client.PostAsJsonAsync("/api/visits/entry", new { personId, entryTime = Entry });
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var visitId = (await create.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/visits/entry", new { entryTime = Entry })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/visits/entry", new { code = "unknown", entryTime = Entry })).StatusCode);
-        Assert.Equal(HttpStatusCode.InternalServerError, (await Client.PostAsJsonAsync("/api/visits/entry", new { personId = Guid.NewGuid(), entryTime = Entry })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/visits/exit", new { visitId = Guid.NewGuid() })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/visits/exit", new { code = "unknown" })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/visits/exit", new { })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/visits/exit", new { visitId, exitTime = Entry })).StatusCode);
-        Assert.Equal(HttpStatusCode.InternalServerError, (await Client.DeleteAsync($"/api/persons/{personId}")).StatusCode);
+        await AssertErrorAsync(await Client.PostAsJsonAsync("/api/visits/entry", new { entryTime = Entry }), HttpStatusCode.BadRequest);
+        await AssertErrorAsync(await Client.PostAsJsonAsync("/api/visits/entry", new { personId = Guid.Empty, entryTime = Entry }), HttpStatusCode.BadRequest);
+        await AssertErrorAsync(await Client.PostAsJsonAsync("/api/visits/entry", new { code = "unknown", entryTime = Entry }), HttpStatusCode.NotFound);
+        await AssertErrorAsync(await Client.PostAsJsonAsync("/api/visits/entry", new { personId = Guid.NewGuid(), entryTime = Entry }), HttpStatusCode.NotFound);
+        await AssertErrorAsync(await Client.PostAsJsonAsync("/api/visits/entry", new { code = "abc", entryTime = Entry.AddHours(1) }), HttpStatusCode.Conflict);
+        await AssertErrorAsync(await Client.PostAsJsonAsync("/api/visits/exit", new { visitId = Guid.NewGuid() }), HttpStatusCode.NotFound);
+        await AssertErrorAsync(await Client.PostAsJsonAsync("/api/visits/exit", new { code = "unknown" }), HttpStatusCode.NotFound);
+        await AssertErrorAsync(await Client.PostAsJsonAsync("/api/visits/exit", new { }), HttpStatusCode.BadRequest);
+        await AssertErrorAsync(await Client.PostAsJsonAsync("/api/visits/exit", new { visitId, exitTime = Entry }), HttpStatusCode.BadRequest);
+        await AssertErrorAsync(await Client.DeleteAsync($"/api/persons/{personId}"), HttpStatusCode.Conflict);
         await using (var scope = CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            Assert.Equal(personId, Assert.Single(await db.Persons.ToArrayAsync()).Id);
+            var person = Assert.Single(await db.Persons.ToArrayAsync());
+            Assert.Equal(personId, person.Id);
+            Assert.Equal("ABC", person.Code);
+            Assert.Equal("Ana", person.FirstName);
             var saved = Assert.Single(await db.Visits.ToArrayAsync());
             Assert.Equal(visitId, saved.Id);
+            Assert.Equal(personId, saved.PersonId);
+            Assert.Equal(Entry, saved.EntryTime);
             Assert.Null(saved.ExitTime);
         }
         var exit = await Client.PostAsJsonAsync("/api/visits/exit", new { visitId, exitTime = Entry.AddHours(1) });
         Assert.Equal(HttpStatusCode.OK, exit.StatusCode);
         var repeated = await Client.PostAsJsonAsync("/api/visits/exit", new { visitId, exitTime = Entry.AddHours(2) });
-        Assert.Equal(HttpStatusCode.BadRequest, repeated.StatusCode);
+        await AssertErrorAsync(repeated, HttpStatusCode.Conflict);
+        await AssertErrorAsync(await Client.PostAsJsonAsync("/api/visits/exit", new { code = "ABC", exitTime = Entry.AddHours(2) }), HttpStatusCode.NotFound);
+        await AssertErrorAsync(await Client.DeleteAsync($"/api/persons/{personId}"), HttpStatusCode.Conflict);
         await using var check = CreateScope();
-        Assert.Equal(Entry.AddHours(1), (await check.ServiceProvider.GetRequiredService<ApplicationDbContext>().Visits.SingleAsync()).ExitTime);
+        var dbAfter = check.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.Equal(personId, Assert.Single(await dbAfter.Persons.ToArrayAsync()).Id);
+        var closed = Assert.Single(await dbAfter.Visits.ToArrayAsync());
+        Assert.Equal(visitId, closed.Id);
+        Assert.Equal(personId, closed.PersonId);
+        Assert.Equal(Entry, closed.EntryTime);
+        Assert.Equal(Entry.AddHours(1), closed.ExitTime);
     }
 }

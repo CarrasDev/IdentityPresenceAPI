@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using Data.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -47,7 +48,7 @@ public abstract class ApiTestBase : IAsyncLifetime
             var entryPoint = typeof(PersonsEndpoints).Assembly.EntryPoint?.DeclaringType
                 ?? throw new InvalidOperationException("WebApi entry point not found.");
             var factoryType = typeof(TestFactory<>).MakeGenericType(entryPoint);
-            factory = (ITestFactory)Activator.CreateInstance(factoryType, ConnectionString)!;
+            factory = (ITestFactory)Activator.CreateInstance(factoryType, ConnectionString, (Action<IServiceCollection>)ConfigureTestServices, EnvironmentName)!;
             Client = factory.CreateClient();
             await using var scope = factory.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -66,6 +67,20 @@ public abstract class ApiTestBase : IAsyncLifetime
     }
 
     protected AsyncServiceScope CreateScope() => factory!.Services.CreateAsyncScope();
+
+    protected static async Task AssertProblemAsync(HttpResponseMessage response, System.Net.HttpStatusCode status)
+    {
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var body = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.Equal((int)status, body.GetProperty("status").GetInt32());
+        Assert.Equal("about:blank", body.GetProperty("type").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("title").GetString()));
+        Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("traceId").GetString()));
+    }
+
+    protected virtual void ConfigureTestServices(IServiceCollection services) { }
+    protected virtual string EnvironmentName => "Testing";
 
     public async Task DisposeAsync()
     {
@@ -114,16 +129,17 @@ public abstract class ApiTestBase : IAsyncLifetime
         HttpClient CreateClient();
     }
 
-    private sealed class TestFactory<TEntryPoint>(string connectionString) : WebApplicationFactory<TEntryPoint>, ITestFactory where TEntryPoint : class
+    private sealed class TestFactory<TEntryPoint>(string connectionString, Action<IServiceCollection> configureTestServices, string environmentName) : WebApplicationFactory<TEntryPoint>, ITestFactory where TEntryPoint : class
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
-            builder.UseEnvironment("Testing");
+            builder.UseEnvironment(environmentName);
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<DbContextOptions<ApplicationDbContext>>();
                 services.RemoveAll<IDbContextOptionsConfiguration<ApplicationDbContext>>();
                 services.AddDbContext<ApplicationDbContext>(options => options.UseSqlServer(connectionString));
+                configureTestServices(services);
             });
         }
 
