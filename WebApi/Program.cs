@@ -53,6 +53,7 @@ builder.Services.AddScoped<DeletePersonUseCase>();
 
 builder.Services.AddScoped<GetActiveVisitsUseCase>();
 builder.Services.AddScoped<GetAllVisitsUseCase>();
+builder.Services.AddScoped<GetVisitByIdUseCase>();
 builder.Services.AddScoped<GetVisitsByPersonUseCase>();
 builder.Services.AddScoped<RegisterEntryUseCase>();
 builder.Services.AddScoped<RegisterExitUseCase>();

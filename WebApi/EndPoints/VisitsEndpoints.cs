@@ -28,12 +28,24 @@ namespace WebApi.EndPoints
               .Produces(StatusCodes.Status500InternalServerError);
 
 
+            group.MapGet("/{id:guid}", async (Guid id, GetVisitByIdUseCase useCase) =>
+            {
+                var visit = await useCase.ExecuteAsync(id);
+                return visit is null
+                    ? Results.NotFound(new { error = $"No se encontró una visita con el ID: {id}" })
+                    : Results.Ok(visit);
+            }).WithName("GetVisitById")
+              .WithSummary("Get a visit by ID")
+              .WithDescription("Retrieves a visit and its associated person by its unique identifier.")
+              .Produces(StatusCodes.Status200OK)
+              .Produces(StatusCodes.Status404NotFound);
+
             group.MapPost("/entry", async (RegisterEntryDto dto, RegisterEntryUseCase useCase) =>
             {
                 try
                 {
                     var visit = await useCase.ExecuteAsync(dto);
-                    return Results.Created($"/api/visits/{visit.Id}", visit);       // Status 201 Created
+                    return Results.CreatedAtRoute("GetVisitById", new { id = visit.Id }, visit);
                 }
                 catch (InvalidOperationException ex)
                 {

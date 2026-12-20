@@ -7,6 +7,28 @@ namespace Application.Tests;
 
 public class VisitUseCaseTests
 {
+    [Fact]
+    public async Task GetVisitById_ReturnsRepositoryResult_AndDoesNotWrite()
+    {
+        var visit = Fixtures.Visit();
+        var repository = new TestRepository<VisitEntity> { Find = id => id == visit.Id ? visit : null };
+        var useCase = new GetVisitByIdUseCase(repository);
+        var missing = Guid.NewGuid();
+
+        Assert.Same(visit, await useCase.ExecuteAsync(visit.Id));
+        Assert.Null(await useCase.ExecuteAsync(missing));
+        Assert.Equal(new[] { visit.Id, missing }, repository.RequestedIds);
+        Assert.Equal(new[] { "GetById", "GetById" }, repository.Calls);
+    }
+
+    [Fact]
+    public async Task GetVisitById_PropagatesRepositoryFailure()
+    {
+        var repository = new TestRepository<VisitEntity> { FailOn = "GetById" };
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => new GetVisitByIdUseCase(repository).ExecuteAsync(Guid.NewGuid()));
+        Assert.Same(repository.Failure, error);
+    }
+
     private static TestRepository<VisitEntity> ReturningAddedVisit() 
     {
         var repo = new TestRepository<VisitEntity>();

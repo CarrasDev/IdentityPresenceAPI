@@ -113,6 +113,7 @@ Todas las rutas están bajo `/api`.
 | `PUT` | `/persons/{id}` | Actualiza sus datos personales | `200`, `400`, `404` |
 | `DELETE` | `/persons/{id}` | Elimina una persona | `204`, `404` |
 | `GET` | `/visits` | Lista visitas | `200` |
+| `GET` | `/visits/{id}` | Obtiene una visita por GUID | `200`, `404` |
 | `GET` | `/visits/active` | Lista visitas sin salida registrada | `200` |
 | `GET` | `/visits/person/{personId}` | Consulta el historial de una persona | `200` |
 | `POST` | `/visits/entry` | Registra una entrada por `personId` o `code` | `201`, `400` |
