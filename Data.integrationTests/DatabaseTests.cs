@@ -28,46 +28,105 @@ public class DatabaseTests : LocalDbTest
     {
         var person = Person("ABC");
         var visit = new VisitEntity(person.Id, Entry);
+        DateTime sqlBeforeInsert;
+        DateTime sqlAfterInsert;
         await using (var setup = CreateContext())
         {
             setup.Persons.Add(person);
             setup.Visits.Add(visit);
+            sqlBeforeInsert = await GetSqlServerUtcNowAsync(setup);
             await setup.SaveChangesAsync();
+            sqlAfterInsert = await GetSqlServerUtcNowAsync(setup);
         }
+
         DateTime personCreated;
+        DateTime personUpdated;
         DateTime visitCreated;
-        var old = new DateTime(2001, 1, 1);
+        DateTime visitUpdated;
         await using (var reader = CreateContext())
         {
-            var p = await reader.Persons.SingleAsync(x => x.Id == person.Id);
-            var v = await reader.Visits.SingleAsync(x => x.Id == visit.Id);
-            personCreated = reader.Entry(p).Property<DateTime>("CreateAt").CurrentValue;
-            visitCreated = reader.Entry(v).Property<DateTime>("CreateAt").CurrentValue;
-            Assert.True(personCreated > old);
-            Assert.True(visitCreated > old);
-            Assert.True(reader.Entry(p).Property<DateTime>("UpdateAt").CurrentValue > old);
-            Assert.True(reader.Entry(v).Property<DateTime>("UpdateAt").CurrentValue > old);
-            await reader.Database.ExecuteSqlInterpolatedAsync($"UPDATE Persons SET UpdateAt = {old} WHERE Id = {person.Id}");
-            await reader.Database.ExecuteSqlInterpolatedAsync($"UPDATE Visits SET UpdateAt = {old} WHERE Id = {visit.Id}");
+            var savedPerson = await reader.Persons.SingleAsync(x => x.Id == person.Id);
+            var savedVisit = await reader.Visits.SingleAsync(x => x.Id == visit.Id);
+            personCreated = reader.Entry(savedPerson).Property<DateTime>("CreateAt").CurrentValue;
+            personUpdated = reader.Entry(savedPerson).Property<DateTime>("UpdateAt").CurrentValue;
+            visitCreated = reader.Entry(savedVisit).Property<DateTime>("CreateAt").CurrentValue;
+            visitUpdated = reader.Entry(savedVisit).Property<DateTime>("UpdateAt").CurrentValue;
+
+            AssertSqlServerTimestampInRange(personCreated, sqlBeforeInsert, sqlAfterInsert);
+            AssertSqlServerTimestampInRange(personUpdated, sqlBeforeInsert, sqlAfterInsert);
+            AssertSqlServerTimestampInRange(visitCreated, sqlBeforeInsert, sqlAfterInsert);
+            AssertSqlServerTimestampInRange(visitUpdated, sqlBeforeInsert, sqlAfterInsert);
         }
-        DateTime before;
-        DateTime after;
+
+        var old = new DateTime(2001, 1, 1);
+        await using (var reset = CreateContext())
+        {
+            await reset.Database.ExecuteSqlInterpolatedAsync($"UPDATE Persons SET UpdateAt = {old} WHERE Id = {person.Id}");
+            await reset.Database.ExecuteSqlInterpolatedAsync($"UPDATE Visits SET UpdateAt = {old} WHERE Id = {visit.Id}");
+        }
+
+        DateTime appBeforeUpdate;
+        DateTime appAfterUpdate;
         await using (var writer = CreateContext())
         {
             var p = await writer.Persons.SingleAsync(x => x.Id == person.Id);
             var v = await writer.Visits.SingleAsync(x => x.Id == visit.Id);
             p.UpdatePersonalInfo("Luis", "Perez", "luis@example.com", "7654321");
             v.RegisterExit(Entry.AddHours(1));
-            before = DateTime.UtcNow;
+            appBeforeUpdate = DateTime.UtcNow;
             await writer.SaveChangesAsync();
-            after = DateTime.UtcNow;
+            appAfterUpdate = DateTime.UtcNow;
         }
-        await using var verification = CreateContext();
-        var savedPerson = await verification.Persons.SingleAsync(x => x.Id == person.Id);
-        var savedVisit = await verification.Visits.SingleAsync(x => x.Id == visit.Id);
-        Assert.Equal(personCreated, verification.Entry(savedPerson).Property<DateTime>("CreateAt").CurrentValue);
-        Assert.Equal(visitCreated, verification.Entry(savedVisit).Property<DateTime>("CreateAt").CurrentValue);
-        Assert.InRange(verification.Entry(savedPerson).Property<DateTime>("UpdateAt").CurrentValue, before, after);
-        Assert.InRange(verification.Entry(savedVisit).Property<DateTime>("UpdateAt").CurrentValue, before, after);
+
+        await using (var verification = CreateContext())
+        {
+            var savedPerson = await verification.Persons.SingleAsync(x => x.Id == person.Id);
+            var savedVisit = await verification.Visits.SingleAsync(x => x.Id == visit.Id);
+            var personCreatedAfterUpdate = verification.Entry(savedPerson).Property<DateTime>("CreateAt").CurrentValue;
+            var personUpdatedAfterUpdate = verification.Entry(savedPerson).Property<DateTime>("UpdateAt").CurrentValue;
+            var visitCreatedAfterUpdate = verification.Entry(savedVisit).Property<DateTime>("CreateAt").CurrentValue;
+            var visitUpdatedAfterUpdate = verification.Entry(savedVisit).Property<DateTime>("UpdateAt").CurrentValue;
+
+            Assert.Equal(personCreated, personCreatedAfterUpdate);
+            Assert.Equal(visitCreated, visitCreatedAfterUpdate);
+            Assert.Equal("Luis", savedPerson.FirstName);
+            Assert.Equal(Entry.AddHours(1), savedVisit.ExitTime);
+            AssertApplicationTimestampInRange(personUpdatedAfterUpdate, appBeforeUpdate, appAfterUpdate);
+            AssertApplicationTimestampInRange(visitUpdatedAfterUpdate, appBeforeUpdate, appAfterUpdate);
+            Assert.NotEqual(old, personUpdatedAfterUpdate);
+            Assert.NotEqual(old, visitUpdatedAfterUpdate);
+        }
+    }
+
+    private static async Task<DateTime> GetSqlServerUtcNowAsync(Data.Persistence.ApplicationDbContext context)
+    {
+        var connection = context.Database.GetDbConnection();
+        var openedHere = connection.State != System.Data.ConnectionState.Open;
+        if (openedHere)
+            await context.Database.OpenConnectionAsync();
+
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT SYSUTCDATETIME()";
+            return (DateTime)(await command.ExecuteScalarAsync())!;
+        }
+        finally
+        {
+            if (openedHere)
+                await context.Database.CloseConnectionAsync();
+        }
+    }
+
+    private static void AssertSqlServerTimestampInRange(DateTime actual, DateTime before, DateTime after)
+    {
+        var precisionTolerance = TimeSpan.FromMilliseconds(5);
+        Assert.InRange(actual.Ticks, (before - precisionTolerance).Ticks, (after + precisionTolerance).Ticks);
+    }
+
+    private static void AssertApplicationTimestampInRange(DateTime actual, DateTime before, DateTime after)
+    {
+        var schedulingTolerance = TimeSpan.FromMilliseconds(100);
+        Assert.InRange(actual.Ticks, (before - schedulingTolerance).Ticks, (after + schedulingTolerance).Ticks);
     }
 }

@@ -9,6 +9,40 @@ namespace Data.integrationTests;
 public class PersonRepositoryTests : LocalDbTest
 {
     [Fact]
+    public void Constructor_RejectsNullContext()
+    {
+        var error = Assert.Throws<ArgumentNullException>(() => new PersonRepository(null!));
+        Assert.Equal("context", error.ParamName);
+    }
+
+    [Fact]
+    public async Task AddAsync_RejectsNullEntity()
+    {
+        await using var context = CreateContext();
+        var repository = new PersonRepository(context);
+        var error = await Assert.ThrowsAsync<ArgumentNullException>(() => repository.AddAsync(null!));
+        Assert.Equal("entity", error.ParamName);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_RejectsNullEntity()
+    {
+        await using var context = CreateContext();
+        var repository = new PersonRepository(context);
+        var error = await Assert.ThrowsAsync<ArgumentNullException>(async () => await repository.UpdateAsync(null!));
+        Assert.Equal("entity", error.ParamName);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_RejectsNullEntity()
+    {
+        await using var context = CreateContext();
+        var repository = new PersonRepository(context);
+        var error = await Assert.ThrowsAsync<ArgumentNullException>(async () => await repository.DeleteAsync(null!));
+        Assert.Equal("entity", error.ParamName);
+    }
+
+    [Fact]
     public async Task AddUpdateAndDelete_AreVisibleOnlyAfterSave_AndLeaveOtherPersonUntouched()
     {
         var person = Person("AAA");

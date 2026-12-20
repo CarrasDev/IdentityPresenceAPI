@@ -9,6 +9,40 @@ namespace Data.integrationTests;
 public class VisitRepositoryTests : LocalDbTest
 {
     [Fact]
+    public void Constructor_RejectsNullContext()
+    {
+        var error = Assert.Throws<ArgumentNullException>(() => new VisitRepository(null!));
+        Assert.Equal("context", error.ParamName);
+    }
+
+    [Fact]
+    public async Task AddAsync_RejectsNullEntity()
+    {
+        await using var context = CreateContext();
+        var repository = new VisitRepository(context);
+        var error = await Assert.ThrowsAsync<ArgumentNullException>(() => repository.AddAsync(null!));
+        Assert.Equal("entity", error.ParamName);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_RejectsNullEntity()
+    {
+        await using var context = CreateContext();
+        var repository = new VisitRepository(context);
+        var error = await Assert.ThrowsAsync<ArgumentNullException>(async () => await repository.UpdateAsync(null!));
+        Assert.Equal("entity", error.ParamName);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_RejectsNullEntity()
+    {
+        await using var context = CreateContext();
+        var repository = new VisitRepository(context);
+        var error = await Assert.ThrowsAsync<ArgumentNullException>(async () => await repository.DeleteAsync(null!));
+        Assert.Equal("entity", error.ParamName);
+    }
+
+    [Fact]
     public async Task AddUpdateAndDelete_PersistOnlyAfterSave_AndIncludePerson()
     {
         var person = Person("ABC");
@@ -56,7 +90,7 @@ public class VisitRepositoryTests : LocalDbTest
     }
 
     [Fact]
-    public async Task Queries_FilterAndOrderVisits_AndLoadRelatedPersons()
+    public async Task Queries_FilterAndOrderVisits_AndLoadPersonInFreshContexts()
     {
         var firstPerson = Person("FIRST");
         var secondPerson = Person("SECOND");
@@ -70,24 +104,82 @@ public class VisitRepositoryTests : LocalDbTest
             setup.Visits.AddRange(secondActive, closed, firstActive);
             await setup.SaveChangesAsync();
         }
-        await using var context = CreateContext();
-        var repository = new VisitRepository(context);
-        Assert.Equal(new[] { secondActive.Id, firstActive.Id, closed.Id }, (await repository.GetAllAsync()).Select(v => v.Id));
-        var active = (await repository.GetActiveVisitsAsync()).ToArray();
-        Assert.Equal(new[] { firstActive.Id, secondActive.Id }, active.Select(v => v.Id));
-        Assert.All(active, v => Assert.NotNull(v.Person));
-        var history = (await repository.GetVisitsByPersonIdAsync(firstPerson.Id)).ToArray();
-        Assert.Equal(new[] { firstActive.Id, closed.Id }, history.Select(v => v.Id));
-        Assert.All(history, v => Assert.Equal(firstPerson.Id, v.Person!.Id));
-        Assert.Empty(await repository.GetVisitsByPersonIdAsync(Guid.NewGuid()));
-        Assert.True(await repository.HasActiveVisitAsync(firstPerson.Id));
-        Assert.True(await repository.HasActiveVisitAsync(secondPerson.Id));
-        Assert.False(await repository.HasActiveVisitAsync(Guid.NewGuid()));
-        var byCode = await repository.GetActiveVisitByPersonCodeAsync("first");
-        Assert.NotNull(byCode);
-        Assert.Equal(firstActive.Id, byCode.Id);
-        Assert.Equal(firstPerson.Id, byCode.Person!.Id);
-        Assert.Null(await repository.GetActiveVisitByPersonCodeAsync("unknown"));
+
+        await using (var context = CreateContext())
+        {
+            var result = await new VisitRepository(context).GetByIdAsync(firstActive.Id);
+            Assert.NotNull(result);
+            Assert.Equal(firstActive.Id, result.Id);
+            Assert.Equal(firstPerson.Id, result.PersonId);
+            Assert.NotNull(result.Person);
+            Assert.Equal(firstPerson.Id, result.Person.Id);
+            Assert.Equal("FIRST", result.Person.Code);
+        }
+
+        await using (var context = CreateContext())
+        {
+            var all = (await new VisitRepository(context).GetAllAsync()).ToArray();
+            Assert.Equal(new[] { secondActive.Id, firstActive.Id, closed.Id }, all.Select(v => v.Id));
+            Assert.Equal(secondPerson.Id, all[0].PersonId);
+            Assert.NotNull(all[0].Person);
+            Assert.Equal(secondPerson.Id, all[0].Person.Id);
+            Assert.Equal("SECOND", all[0].Person.Code);
+            Assert.Equal(firstPerson.Id, all[1].PersonId);
+            Assert.NotNull(all[1].Person);
+            Assert.Equal(firstPerson.Id, all[1].Person.Id);
+            Assert.Equal("FIRST", all[1].Person.Code);
+            Assert.Equal(firstPerson.Id, all[2].PersonId);
+            Assert.NotNull(all[2].Person);
+            Assert.Equal(firstPerson.Id, all[2].Person.Id);
+            Assert.Equal("FIRST", all[2].Person.Code);
+        }
+
+        await using (var context = CreateContext())
+        {
+            var result = await new VisitRepository(context).GetActiveVisitByPersonCodeAsync("first");
+            Assert.NotNull(result);
+            Assert.Equal(firstActive.Id, result.Id);
+            Assert.NotNull(result.Person);
+            Assert.Equal(firstPerson.Id, result.Person.Id);
+            Assert.Equal("FIRST", result.Person.Code);
+            Assert.Null(await new VisitRepository(context).GetActiveVisitByPersonCodeAsync("unknown"));
+        }
+
+        await using (var context = CreateContext())
+        {
+            var active = (await new VisitRepository(context).GetActiveVisitsAsync()).ToArray();
+            Assert.Equal(new[] { firstActive.Id, secondActive.Id }, active.Select(v => v.Id));
+            Assert.Equal(firstPerson.Id, active[0].PersonId);
+            Assert.NotNull(active[0].Person);
+            Assert.Equal(firstPerson.Id, active[0].Person.Id);
+            Assert.Equal("FIRST", active[0].Person.Code);
+            Assert.Equal(secondPerson.Id, active[1].PersonId);
+            Assert.NotNull(active[1].Person);
+            Assert.Equal(secondPerson.Id, active[1].Person.Id);
+            Assert.Equal("SECOND", active[1].Person.Code);
+        }
+
+        await using (var context = CreateContext())
+        {
+            var history = (await new VisitRepository(context).GetVisitsByPersonIdAsync(firstPerson.Id)).ToArray();
+            Assert.Equal(new[] { firstActive.Id, closed.Id }, history.Select(v => v.Id));
+            Assert.All(history, visit =>
+            {
+                Assert.Equal(firstPerson.Id, visit.PersonId);
+                Assert.NotNull(visit.Person);
+                Assert.Equal(firstPerson.Id, visit.Person.Id);
+                Assert.Equal("FIRST", visit.Person.Code);
+            });
+            Assert.Empty(await new VisitRepository(context).GetVisitsByPersonIdAsync(Guid.NewGuid()));
+        }
+
+        await using (var context = CreateContext())
+        {
+            var repository = new VisitRepository(context);
+            Assert.True(await repository.HasActiveVisitAsync(firstPerson.Id));
+            Assert.True(await repository.HasActiveVisitAsync(secondPerson.Id));
+            Assert.False(await repository.HasActiveVisitAsync(Guid.NewGuid()));
+        }
 
         firstActive.RegisterExit(Entry.AddHours(3));
         await using (var close = CreateContext())
@@ -95,11 +187,13 @@ public class VisitRepositoryTests : LocalDbTest
             await new VisitRepository(close).UpdateAsync(firstActive);
             await close.SaveChangesAsync();
         }
-        await using var fresh = CreateContext();
-        var after = new VisitRepository(fresh);
-        Assert.False(await after.HasActiveVisitAsync(firstPerson.Id));
-        Assert.Null(await after.GetActiveVisitByPersonCodeAsync("FIRST"));
-        Assert.True(await after.HasActiveVisitAsync(secondPerson.Id));
+        await using (var context = CreateContext())
+        {
+            var repository = new VisitRepository(context);
+            Assert.False(await repository.HasActiveVisitAsync(firstPerson.Id));
+            Assert.Null(await repository.GetActiveVisitByPersonCodeAsync("FIRST"));
+            Assert.True(await repository.HasActiveVisitAsync(secondPerson.Id));
+        }
     }
 
     [Fact]
