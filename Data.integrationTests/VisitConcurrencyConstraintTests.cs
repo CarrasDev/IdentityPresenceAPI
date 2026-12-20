@@ -51,7 +51,7 @@ public class VisitConcurrencyConstraintTests : LocalDbTest
         await using var verify = CreateContext();
         var rows = await verify.Visits.AsNoTracking().ToArrayAsync();
         Assert.Equal(4, rows.Length);
-        Assert.Equal(duplicate.Id, Assert.Single(rows.Where(v => v.PersonId == first.Id && v.ExitTime == null)).Id);
+        Assert.Equal(duplicate.Id, Assert.Single(rows, v => v.PersonId == first.Id && v.ExitTime == null).Id);
         Assert.Equal(Entry.AddHours(1), Assert.Single(rows, v => v.Id == active.Id).ExitTime);
         Assert.Equal(Entry.AddHours(-1), Assert.Single(rows, v => v.Id == history.Id).ExitTime);
         Assert.Null(Assert.Single(rows, v => v.Id == otherActive.Id).ExitTime);

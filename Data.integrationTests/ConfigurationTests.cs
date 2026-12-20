@@ -65,7 +65,9 @@ public class ConfigurationTests
         Assert.Equal("GETUTCDATE()", visit.FindProperty("UpdateAt")!.GetDefaultValueSql());
         var version = visit.FindProperty("_rowVersion")!;
         Assert.True(version.IsConcurrencyToken);
+        Assert.Equal("RowVersion", version.GetColumnName());
         Assert.Equal(Microsoft.EntityFrameworkCore.Metadata.ValueGenerated.OnAddOrUpdate, version.ValueGenerated);
+        Assert.False(context.Database.HasPendingModelChanges());
         var activeIndex = Assert.Single(visit.GetIndexes(), index => index.GetDatabaseName() == "IX_Visits_ActivePerson");
         Assert.True(activeIndex.IsUnique);
         Assert.Equal("[ExitTime] IS NULL", activeIndex.GetFilter());

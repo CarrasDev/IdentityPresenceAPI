@@ -33,7 +33,7 @@ public class UnexpectedErrorTests : ApiTestBase
         Assert.DoesNotContain("Exception", body);
         using var json = System.Text.Json.JsonDocument.Parse(body);
         var traceId = json.RootElement.GetProperty("traceId").GetString();
-        var entry = Assert.Single(logs.Entries.Where(e => ReferenceEquals(e.Exception, repository.Failure)));
+        var entry = Assert.Single(logs.Entries, e => ReferenceEquals(e.Exception, repository.Failure));
         Assert.Equal(LogLevel.Error, entry.Level);
         Assert.Contains(traceId!, entry.Message);
     }

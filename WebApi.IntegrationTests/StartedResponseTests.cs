@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using WebApi.Errors;
 using Xunit;
 
@@ -18,27 +19,29 @@ public class StartedResponseTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var failing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var probe = new HandlerProbe();
-        using var server = new TestServer(new WebHostBuilder()
-            .ConfigureServices(services =>
-            {
-                services.AddProblemDetails();
-                services.AddSingleton<IExceptionHandler>(probe);
-            })
-            .Configure(app =>
-            {
-                app.UseExceptionHandler();
-                app.UseStatusCodePages(async status => await ApiProblemWriter.WriteAsync(status.HttpContext, status.HttpContext.Response.StatusCode));
-                app.Run(async context =>
+        using var host = await new HostBuilder()
+            .ConfigureWebHost(web => web.UseTestServer()
+                .ConfigureServices(services =>
                 {
-                    context.Response.ContentType = "text/plain";
-                    await context.Response.WriteAsync("started");
-                    await context.Response.Body.FlushAsync();
-                    await release.Task.WaitAsync(TimeSpan.FromSeconds(10));
-                    failing.SetResult();
-                    throw new InvalidOperationException("after response started");
-                });
-            }));
-        using var client = server.CreateClient();
+                    services.AddProblemDetails();
+                    services.AddSingleton<IExceptionHandler>(probe);
+                })
+                .Configure(app =>
+                {
+                    app.UseExceptionHandler();
+                    app.UseStatusCodePages(async status => await ApiProblemWriter.WriteAsync(status.HttpContext, status.HttpContext.Response.StatusCode));
+                    app.Run(async context =>
+                    {
+                        context.Response.ContentType = "text/plain";
+                        await context.Response.WriteAsync("started");
+                        await context.Response.Body.FlushAsync();
+                        await release.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                        failing.SetResult();
+                        throw new InvalidOperationException("after response started");
+                    });
+                }))
+            .StartAsync();
+        using var client = host.GetTestClient();
         using var response = await client.GetAsync("/", HttpCompletionOption.ResponseHeadersRead);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("text/plain", response.Content.Headers.ContentType?.MediaType);

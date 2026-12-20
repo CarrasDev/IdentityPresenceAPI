@@ -122,17 +122,17 @@ public class VisitRepositoryTests : LocalDbTest
             var all = (await new VisitRepository(context).GetAllAsync()).ToArray();
             Assert.Equal(new[] { secondActive.Id, firstActive.Id, closed.Id }, all.Select(v => v.Id));
             Assert.Equal(secondPerson.Id, all[0].PersonId);
-            Assert.NotNull(all[0].Person);
-            Assert.Equal(secondPerson.Id, all[0].Person.Id);
-            Assert.Equal("SECOND", all[0].Person.Code);
+            var secondLoadedPerson = Assert.IsType<PersonEntity>(all[0].Person);
+            Assert.Equal(secondPerson.Id, secondLoadedPerson.Id);
+            Assert.Equal("SECOND", secondLoadedPerson.Code);
             Assert.Equal(firstPerson.Id, all[1].PersonId);
-            Assert.NotNull(all[1].Person);
-            Assert.Equal(firstPerson.Id, all[1].Person.Id);
-            Assert.Equal("FIRST", all[1].Person.Code);
+            var firstLoadedPerson = Assert.IsType<PersonEntity>(all[1].Person);
+            Assert.Equal(firstPerson.Id, firstLoadedPerson.Id);
+            Assert.Equal("FIRST", firstLoadedPerson.Code);
             Assert.Equal(firstPerson.Id, all[2].PersonId);
-            Assert.NotNull(all[2].Person);
-            Assert.Equal(firstPerson.Id, all[2].Person.Id);
-            Assert.Equal("FIRST", all[2].Person.Code);
+            var closedLoadedPerson = Assert.IsType<PersonEntity>(all[2].Person);
+            Assert.Equal(firstPerson.Id, closedLoadedPerson.Id);
+            Assert.Equal("FIRST", closedLoadedPerson.Code);
         }
 
         await using (var context = CreateContext())
@@ -151,13 +151,13 @@ public class VisitRepositoryTests : LocalDbTest
             var active = (await new VisitRepository(context).GetActiveVisitsAsync()).ToArray();
             Assert.Equal(new[] { firstActive.Id, secondActive.Id }, active.Select(v => v.Id));
             Assert.Equal(firstPerson.Id, active[0].PersonId);
-            Assert.NotNull(active[0].Person);
-            Assert.Equal(firstPerson.Id, active[0].Person.Id);
-            Assert.Equal("FIRST", active[0].Person.Code);
+            var firstLoadedPerson = Assert.IsType<PersonEntity>(active[0].Person);
+            Assert.Equal(firstPerson.Id, firstLoadedPerson.Id);
+            Assert.Equal("FIRST", firstLoadedPerson.Code);
             Assert.Equal(secondPerson.Id, active[1].PersonId);
-            Assert.NotNull(active[1].Person);
-            Assert.Equal(secondPerson.Id, active[1].Person.Id);
-            Assert.Equal("SECOND", active[1].Person.Code);
+            var secondLoadedPerson = Assert.IsType<PersonEntity>(active[1].Person);
+            Assert.Equal(secondPerson.Id, secondLoadedPerson.Id);
+            Assert.Equal("SECOND", secondLoadedPerson.Code);
         }
 
         await using (var context = CreateContext())
