@@ -1,4 +1,5 @@
 ﻿using Application.DTOs.Person;
+using Application.Exceptions;
 using Domain;
 using Domain.Abstractions;
 using System;
@@ -22,10 +23,18 @@ namespace Application.UseCases.Persons
 
             if (person == null)
             {
-                throw new InvalidOperationException($"No se encontró una persona con el ID: {dto.Id}");
+                throw new ResourceNotFoundException("person.not_found", "No se encontró la persona.");
             }
 
-            person.UpdatePersonalInfo(dto.FirstName, dto.LastName, dto.Email, dto.PhoneNumber);
+            try
+            {
+                person.UpdatePersonalInfo(dto.FirstName, dto.LastName, dto.Email, dto.PhoneNumber);
+            }
+            catch (ArgumentException ex) when (ex.GetType() == typeof(ArgumentException) &&
+                ex.ParamName is "firstName" or "lastName" or "email" or "phoneNumber")
+            {
+                throw new RequestValidationException("person.invalid_data", "Los datos de la persona no son válidos.", ex);
+            }
 
             await _repository.UpdateAsync(person);
             await _repository.SaveChangesAsync();

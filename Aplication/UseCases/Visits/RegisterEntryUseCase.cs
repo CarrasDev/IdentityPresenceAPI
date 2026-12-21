@@ -1,4 +1,5 @@
 ﻿using Application.DTOs.Visits;
+using Application.Exceptions;
 using Domain;
 using Domain.Abstractions;
 using System;
@@ -36,22 +37,30 @@ namespace Application.UseCases.Visits
                 var person = await _personRepository.GetByCodeAsync(dto.Code);
                 if (person == null)
                 {
-                    throw new InvalidOperationException($"No se encontró una persona con el código: {dto.Code}.");
+                    throw new ResourceNotFoundException("person.not_found", "No se encontró la persona.");
                 }
-                
+
                 personId = person.Id;
             }
             else
             {
-                throw new InvalidOperationException("Se debe proporcionar un PersonId o un Code para registrar la entrada.");
+                throw new RequestValidationException("visit.invalid_identifier", "Debe proporcionarse un identificador válido.");
             }
 
             if (await _visitRepository.HasActiveVisitAsync(personId))
             {
-                throw new InvalidOperationException("Esta persona ya tiene una visita activa.");
+                throw new ConflictException("visit.already_active", "La persona ya tiene una visita activa.");
             }
 
-            var visit = new VisitEntity(personId, dto.EntryTime);
+            VisitEntity visit;
+            try
+            {
+                visit = new VisitEntity(personId, dto.EntryTime);
+            }
+            catch (ArgumentException ex) when (ex.GetType() == typeof(ArgumentException) && ex.ParamName == "personId")
+            {
+                throw new RequestValidationException("visit.invalid_identifier", "Debe proporcionarse un identificador válido.", ex);
+            }
 
             await _repository.AddAsync(visit);
             await _repository.SaveChangesAsync();
