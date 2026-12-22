@@ -4,7 +4,9 @@ using Data;
 using Data.Repositories;
 using Domain;
 using Domain.Abstractions;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.OpenApi;
+using System.Diagnostics;
 using System.Reflection;
 using WebApi.EndPoints;
 using WebApi.ErrorHandling;
@@ -13,6 +15,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
+builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
@@ -65,6 +68,27 @@ builder.Services.AddScoped<RegisterExitUseCase>();
 var app = builder.Build();
 
 app.UseExceptionHandler();
+app.UseStatusCodePages(async statusContext =>
+{
+    var httpContext = statusContext.HttpContext;
+    var status = httpContext.Response.StatusCode;
+    var (title, detail, code) = status switch
+    {
+        StatusCodes.Status400BadRequest => ("Solicitud no válida", "Los datos de la solicitud no son válidos.", "request.invalid"),
+        StatusCodes.Status404NotFound when httpContext.GetEndpoint() is null => ("Ruta no encontrada", "No se encontró la ruta solicitada.", "request.route_not_found"),
+        StatusCodes.Status405MethodNotAllowed => ("Método no permitido", "El método no está permitido para esta ruta.", "request.method_not_allowed"),
+        StatusCodes.Status415UnsupportedMediaType => ("Tipo de contenido no admitido", "El tipo de contenido de la solicitud no está admitido.", "request.unsupported_media_type"),
+        _ => ("Error HTTP", "No se pudo procesar la solicitud.", "http.error")
+    };
+    var traceId = Activity.Current?.Id ?? httpContext.TraceIdentifier;
+    await Results.Problem(
+        statusCode: status,
+        type: "about:blank",
+        title: title,
+        detail: detail,
+        extensions: new Dictionary<string, object?> { ["code"] = code, ["traceId"] = traceId })
+        .ExecuteAsync(httpContext);
+});
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

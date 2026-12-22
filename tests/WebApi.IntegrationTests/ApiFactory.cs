@@ -14,13 +14,20 @@ namespace WebApi.IntegrationTests;
 
 internal sealed class ApiFactory : WebApplicationFactory<ApiExceptionHandler>
 {
+    private readonly string _environment;
+
+    public ApiFactory(string? environment = null)
+    {
+        _environment = environment ?? Environments.Production;
+    }
+
     public TestPersonRepository Persons { get; } = new();
     public TestVisitRepository Visits { get; } = new();
     public TestLogProvider Logs { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseEnvironment(Environments.Production);
+        builder.UseEnvironment(_environment);
         builder.ConfigureLogging(logging => logging.AddProvider(Logs));
         builder.ConfigureServices(services =>
         {

@@ -137,6 +137,21 @@ curl -X POST https://localhost:7177/api/visits/exit \
 
 También se pueden enviar `personId` para la entrada y `visitId` para la salida. Si se proporciona una hora explícita, debe ser posterior a la hora de entrada para poder registrar la salida.
 
+## Tratamiento de errores
+
+WebApi utiliza `IExceptionHandler` para gestionar centralizadamente las excepciones y devolver respuestas `ProblemDetails` en los casos aplicables:
+
+- `400 Bad Request`: validación conocida o solicitud no válida.
+- `404 Not Found`: recurso o ruta inexistente.
+- `409 Conflict`: conflicto de negocio identificado.
+- `500 Internal Server Error`: error inesperado, con un mensaje público genérico y registro interno.
+
+Las respuestas incluyen un `code` estable para identificar la categoría del error y un `traceId` para identificar la solicitud y correlacionarla con el registro interno de errores inesperados. Los errores de binding, como JSON inválido o un cuerpo vacío, devuelven `400`; una ruta inexistente o un GUID de ruta inválido devuelven `404`. Los estados elegibles sin cuerpo, incluidos `405` y `415`, también pueden recibir `ProblemDetails`, conservando el estado y las cabeceras originales. Las respuestas ya iniciadas o generadas fuera del pipeline no garantizan este formato.
+
+## Pruebas
+
+La solución incluye pruebas unitarias de Application y pruebas HTTP aisladas de WebApi con repositorios simulados. Estas pruebas HTTP todavía no verifican la integración con una instancia real de SQL Server.
+
 ## Documentación de la API
 
 - [Especificación OpenAPI incluida en el repositorio](Docs/openapi.json).
@@ -153,11 +168,12 @@ Data/         DbContext, repositorios y migraciones
 Domain/       Entidades y abstracciones
 WebApi/       Configuración y endpoints HTTP
 Docs/         Especificación OpenAPI y recursos visuales
+tests/        Pruebas unitarias y HTTP aisladas
 ```
 
 ## Alcance actual
 
-La API no configura autenticación ni autorización; no debe exponerse con datos reales o en un entorno público sin añadir esos controles. El repositorio tampoco contiene actualmente un proyecto de pruebas automatizadas.
+La API no configura autenticación ni autorización; no debe exponerse con datos reales o en un entorno público sin añadir esos controles.
 
 La configuración local ofrece HTTP y HTTPS para facilitar el desarrollo; usa HTTPS para todas las llamadas, porque una redirección no cifra la solicitud HTTP original. En producción, expón la API solo mediante HTTPS, directamente o terminando TLS en un proxy inverso o balanceador correctamente configurado. Si mantienes HTTP en el borde para redirigir, no lo consideres un canal seguro ni permitas que reciba datos sensibles.
 
