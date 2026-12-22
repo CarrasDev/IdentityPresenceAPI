@@ -7,9 +7,13 @@ internal sealed class TestPersonRepository : IRepository<PersonEntity, Guid>, IC
 {
     public PersonEntity? Person { get; set; }
     public Exception? ReadException { get; set; }
+    public int Reads { get; private set; }
+    public int Updates { get; private set; }
+    public int Saves { get; private set; }
 
     public Task<PersonEntity?> GetByIdAsync(Guid id)
     {
+        Reads++;
         if (ReadException is not null)
             throw ReadException;
 
@@ -20,9 +24,9 @@ internal sealed class TestPersonRepository : IRepository<PersonEntity, Guid>, IC
     public Task<PersonEntity?> GetByCodeAsync(string code) => throw new NotSupportedException();
     public Task<bool> ExistsWithCodeAsync(string code) => throw new NotSupportedException();
     public Task AddAsync(PersonEntity entity) => throw new NotSupportedException();
-    public Task UpdateAsync(PersonEntity entity) => throw new NotSupportedException();
+    public Task UpdateAsync(PersonEntity entity) { Updates++; throw new NotSupportedException(); }
     public Task DeleteAsync(PersonEntity entity) => throw new NotSupportedException();
-    public Task<int> SaveChangesAsync() => throw new NotSupportedException();
+    public Task<int> SaveChangesAsync() { Saves++; throw new NotSupportedException(); }
 }
 
 internal sealed class TestVisitRepository : IRepository<VisitEntity, Guid>, IVisitRepository<VisitEntity>

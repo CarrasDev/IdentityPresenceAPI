@@ -1,6 +1,7 @@
 ﻿using Application.DTOs.Person;
 using Application.UseCases.Persons;
 using Microsoft.Identity.Client.NativeInterop;
+using System.Diagnostics;
 
 namespace WebApi.EndPoints
 {
@@ -47,11 +48,17 @@ namespace WebApi.EndPoints
               .ProducesProblem(StatusCodes.Status500InternalServerError);
 
 
-            group.MapPut("/{id:guid}", async (Guid id, UpdatePersonDto dto, UpdatePersonUseCase useCase) =>
+            group.MapPut("/{id:guid}", async (Guid id, UpdatePersonDto dto, UpdatePersonUseCase useCase, HttpContext httpContext) =>
             {
                 if (id != dto.Id)
                 {
-                    return Results.BadRequest("ID in the URL does not match ID in the request body."); // Status 400 Bad Request
+                    var traceId = Activity.Current?.Id ?? httpContext.TraceIdentifier;
+                    return Results.Problem(
+                        statusCode: StatusCodes.Status400BadRequest,
+                        type: "about:blank",
+                        title: "Solicitud no válida",
+                        detail: "Los identificadores no coinciden",
+                        extensions: new Dictionary<string, object?> { ["code"] = "request.id_mismatch", ["traceId"] = traceId });
                 }
 
                 var person = await useCase.ExecuteAsync(dto);
@@ -60,7 +67,7 @@ namespace WebApi.EndPoints
               .WithSummary("Updates an existing person.")
               .WithDescription("Updates the details of an existing person. Returns 200 if the update is successful, 400 if there is a validation error, or 404 if the person is not found.")
               .Produces(StatusCodes.Status200OK)
-              .Produces(StatusCodes.Status400BadRequest)
+              .ProducesProblem(StatusCodes.Status400BadRequest)
               .ProducesProblem(StatusCodes.Status404NotFound)
               .ProducesProblem(StatusCodes.Status500InternalServerError);
 

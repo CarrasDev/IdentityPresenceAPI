@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Application.Exceptions;
 using Domain;
@@ -74,6 +75,37 @@ public sealed class ErrorResponsesTests
         Assert.Equal(typeof(ApiExceptionHandler).FullName, log.Category);
         Assert.Equal(LogLevel.Error, log.Level);
         Assert.Equal(traceId, log.Properties["TraceId"]);
+    }
+
+    [Fact]
+    public async Task UpdatePerson_DifferentIds_ReturnsProblemWithoutRepositoryAccess()
+    {
+        using var factory = new ApiFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        var routeId = Guid.NewGuid();
+        var bodyId = Guid.NewGuid();
+
+        using var response = await client.PutAsJsonAsync($"/api/persons/{routeId}", new
+        {
+            id = bodyId,
+            firstName = "Ana",
+            lastName = "Garcia",
+            email = "ana@example.com",
+            phoneNumber = "123456789"
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("about:blank", json.RootElement.GetProperty("type").GetString());
+        Assert.Equal(400, json.RootElement.GetProperty("status").GetInt32());
+        Assert.Equal("Solicitud no válida", json.RootElement.GetProperty("title").GetString());
+        Assert.Equal("Los identificadores no coinciden", json.RootElement.GetProperty("detail").GetString());
+        Assert.Equal("request.id_mismatch", json.RootElement.GetProperty("code").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(json.RootElement.GetProperty("traceId").GetString()));
+        Assert.Equal(0, factory.Persons.Reads);
+        Assert.Equal(0, factory.Persons.Updates);
+        Assert.Equal(0, factory.Persons.Saves);
     }
 
     [Fact]
