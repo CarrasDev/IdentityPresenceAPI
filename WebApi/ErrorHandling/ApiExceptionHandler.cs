@@ -1,5 +1,6 @@
 using Application.Exceptions;
 using Microsoft.AspNetCore.Diagnostics;
+using System.Diagnostics;
 
 namespace WebApi.ErrorHandling
 {
@@ -25,7 +26,7 @@ namespace WebApi.ErrorHandling
                 _ => (StatusCodes.Status500InternalServerError, "Error interno", "Se produjo un error inesperado.", "server.unexpected")
             };
 
-            var traceId = httpContext.TraceIdentifier;
+            var traceId = Activity.Current?.Id ?? httpContext.TraceIdentifier;
             if (status == StatusCodes.Status500InternalServerError)
             {
                 _logger.LogError(exception, "Error inesperado al procesar la solicitud. TraceId: {TraceId}", traceId);
