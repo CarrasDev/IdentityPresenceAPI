@@ -1,4 +1,5 @@
-﻿using Domain;
+﻿using Application.Exceptions;
+using Domain;
 using Domain.Abstractions;
 using System;
 using System.Collections.Generic;
@@ -17,11 +18,16 @@ namespace Application.UseCases.Persons
 
         public async Task<PersonEntity> ExecuteAsync(string code)
         {
+            if (string.IsNullOrWhiteSpace(code))
+            {
+                throw new RequestValidationException("person.invalid_data", "Los datos de la persona no son válidos.");
+            }
+
             var person = await _codeRepository.GetByCodeAsync(code);
 
             if (person == null)
             {
-                throw new InvalidOperationException($"No se ha encontrado una persona con código: {code}");
+                throw new ResourceNotFoundException("person.not_found", "No se encontró la persona.");
             }
 
             return person;

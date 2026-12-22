@@ -1,4 +1,5 @@
-﻿using Domain;
+﻿using Application.Exceptions;
+using Domain;
 using Domain.Abstractions;
 using System;
 using System.Collections.Generic;
@@ -22,7 +23,7 @@ namespace Application.UseCases.Persons
 
             if (person == null)
             {
-                throw new InvalidOperationException($"No se encontró una persona con ID: {id}");
+                throw new ResourceNotFoundException("person.not_found", "No se encontró la persona.");
             }
 
             await _repository.DeleteAsync(person);

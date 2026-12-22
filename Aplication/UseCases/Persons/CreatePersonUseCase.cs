@@ -1,4 +1,5 @@
 ﻿using Application.DTOs.Person;
+using Application.Exceptions;
 using Domain;
 using Domain.Abstractions;
 using System;
@@ -21,12 +22,26 @@ namespace Application.UseCases.Persons
 
         public async Task<PersonEntity> ExecuteAsync(CreatePersonDto dto)
         {
-            if (await _codeRepository.ExistsWithCodeAsync(dto.Code))
+            if (string.IsNullOrWhiteSpace(dto.Code))
             {
-                throw new InvalidOperationException("El código ya existe en el sistema");
+                throw new RequestValidationException("person.invalid_data", "Los datos de la persona no son válidos.");
             }
 
-            var person = new PersonEntity(dto.Code, dto.FirstName, dto.LastName, dto.Email, dto.PhoneNumber);
+            if (await _codeRepository.ExistsWithCodeAsync(dto.Code))
+            {
+                throw new ConflictException("person.code_conflict", "El código ya está en uso.");
+            }
+
+            PersonEntity person;
+            try
+            {
+                person = new PersonEntity(dto.Code, dto.FirstName, dto.LastName, dto.Email, dto.PhoneNumber);
+            }
+            catch (ArgumentException ex) when (ex.GetType() == typeof(ArgumentException) &&
+                ex.ParamName is "code" or "firstName" or "lastName" or "email" or "phoneNumber")
+            {
+                throw new RequestValidationException("person.invalid_data", "Los datos de la persona no son válidos.", ex);
+            }
 
             await _repository.AddAsync(person);
             await _repository.SaveChangesAsync();
