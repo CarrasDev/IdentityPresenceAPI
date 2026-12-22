@@ -7,8 +7,12 @@ using Domain.Abstractions;
 using Microsoft.OpenApi;
 using System.Reflection;
 using WebApi.EndPoints;
+using WebApi.ErrorHandling;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
@@ -59,6 +63,8 @@ builder.Services.AddScoped<RegisterExitUseCase>();
 
 
 var app = builder.Build();
+
+app.UseExceptionHandler();
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
