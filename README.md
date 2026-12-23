@@ -91,15 +91,15 @@ Todas las rutas están bajo `/api`.
 |---|---|---|---|
 | `GET` | `/persons` | Lista personas | `200` |
 | `GET` | `/persons/{id}` | Obtiene una persona por GUID | `200`, `404` |
-| `GET` | `/persons/code/{code}` | Busca por código | `200`, `404` |
-| `POST` | `/persons` | Crea una persona | `201`, `400` |
+| `GET` | `/persons/code/{code}` | Busca por código | `200`, `400`, `404` |
+| `POST` | `/persons` | Crea una persona | `201`, `400`, `409` |
 | `PUT` | `/persons/{id}` | Actualiza sus datos personales | `200`, `400`, `404` |
 | `DELETE` | `/persons/{id}` | Elimina una persona | `204`, `404` |
 | `GET` | `/visits` | Lista visitas | `200` |
 | `GET` | `/visits/active` | Lista visitas sin salida registrada | `200` |
 | `GET` | `/visits/person/{personId}` | Consulta el historial de una persona | `200` |
-| `POST` | `/visits/entry` | Registra una entrada por `personId` o `code` | `201`, `400` |
-| `POST` | `/visits/exit` | Registra una salida por `visitId` o `code` | `200`, `400` |
+| `POST` | `/visits/entry` | Registra una entrada por `personId` o `code` | `201`, `400`, `404`, `409` |
+| `POST` | `/visits/exit` | Registra una salida por `visitId` o `code` | `200`, `400`, `404`, `409` |
 
 Los identificadores `id`, `personId` y `visitId` son GUID. Las horas opcionales `entryTime` y `exitTime` aceptan fechas ISO 8601; se recomienda incluir la zona horaria, por ejemplo `2026-10-30T12:00:00Z`.
 
