@@ -150,7 +150,19 @@ Las respuestas incluyen un `code` estable para identificar la categoría del err
 
 ## Pruebas
 
-La solución incluye pruebas unitarias de Application y pruebas HTTP aisladas de WebApi con repositorios simulados. Estas pruebas HTTP todavía no verifican la integración con una instancia real de SQL Server.
+Las pruebas unitarias de Application cubren los casos de uso de personas y visitas: validaciones, recursos inexistentes, conflictos de negocio, operaciones correctas y propagación de errores técnicos. Se ejecutan desde la raíz del repositorio con:
+
+```bash
+dotnet test tests/Application.Tests/Application.Tests.csproj
+```
+
+Las pruebas HTTP aisladas de WebApi comprueban respuestas de error, binding y rutas con repositorios simulados. Se ejecutan desde la raíz del repositorio con:
+
+```bash
+dotnet test tests/WebApi.IntegrationTests/WebApi.IntegrationTests.csproj
+```
+
+Estas pruebas todavía no verifican la persistencia, las migraciones ni la integridad de datos contra SQL Server real, y no cubren exhaustivamente todos los endpoints y escenarios.
 
 ## Documentación de la API
 
